@@ -64,13 +64,14 @@
       <div class="row"><label>Brilho dos emissivos</label><label class="tgl"><input type="checkbox" id="tglGlow" checked><span></span></label></div>
     </div>
     <div class="sec">
-      <div class="sec-title">Telão · Canal Tech</div>
+      <div class="sec-title">TV da DJC · Canal Tech</div>
       <div class="sec-sub" id="videoInfo">carregando canal…</div>
-      <div class="row"><label>Vídeo no telão</label><label class="tgl"><input type="checkbox" id="tglVideo" checked><span></span></label></div>
+      <div class="row"><label>Vídeo na TV</label><label class="tgl"><input type="checkbox" id="tglVideo" checked><span></span></label></div>
       <div class="btn2">
         <button class="btn" id="btnVideo">🔀 Trocar vídeo</button>
-        <button class="btn" id="btnVideoOpen">↗ Abrir no YouTube</button>
+        <button class="btn" id="btnSound">🔇 Som</button>
       </div>
+      <button class="btn" id="btnVideoOpen">↗ Abrir no YouTube</button>
     </div>
     <div class="sec">
       <div class="sec-title">Câmera livre</div>
@@ -156,7 +157,7 @@
 
 <div id="errbox"><div class="inner">
   <h3>Não foi possível iniciar a cena 3D</h3>
-  <p>Seu navegador precisa de WebGL habilitado (Chrome, Edge ou Firefox atualizados). Verifique também a conexão — o Three.js carrega via CDN.</p>
+  <p>Seu navegador precisa de WebGL habilitado (Chrome, Edge ou Firefox atualizados). Verifique também a conexão — o Three.js não carregou (CDN bloqueado) ou o navegador não suportou WebGL.</p>
   <code id="errmsg"></code>
   <button class="btn btn-primary" onclick="location.reload()">Tentar novamente</button>
 </div></div>
