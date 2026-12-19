@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import {
   RB, BOX, CYL, SPH, TOR, LATHE, TUBE, std, mesh, canvasTex, screenMat,
-  glowMat, ledMats, keyGlowMats, stats, weak
+  glowMat, ledMats, keyGlowMats, stats, collapseLocal
 } from './core.js';
 import { M } from './materiais.js';
 import { makeCanvas, rr, fitText, rand, redrawFns, TAU } from './utils.js';
@@ -141,7 +141,6 @@ function buildWorkstation(cfg){
   if(prop==='plant') succulentLocal(g,w/2-.22,.05);
   if(plate) namePlate(g,-w/2+.42,d/2-.1,plate.txt,plate.cor);
   g.add(new THREE.Mesh(TUBE([[-.38,.76,-d/2+.2],[-.2,.4,-d/2+.05],[-.1,.03,-d/2-.05],[.2,.03,-d/2-.3]],.012,12),cableMat));
-  /* estação do J.A.R.V.I.S. destacada em ouro */
   if(lead){
     const mark=new THREE.Mesh(TOR(1.02,.02,TAU,40),glowMat(0xf5b942,2.2));
     mark.rotation.x=Math.PI/2; mark.position.set(0,.02,.72); g.add(mark);
@@ -153,10 +152,23 @@ WORKSTATIONS.forEach(buildWorkstation);
 /* ===================== CADEIRAS ===================== */
 export const chairByAgent={};
 const armGeo=RB(.045,.035,.27,.012), wheelGeo=SPH(.04,10,8);
+/* materiais compartilhados entre cadeiras (menos troca de estado na GPU) */
+const backMat=std({color:0x2a2f39,roughness:.75,side:THREE.DoubleSide});
+const stripeCache=new Map();
+function stripeMat(color){
+  if(!stripeCache.has(color)) stripeCache.set(color,std({color,roughness:.6,side:THREE.DoubleSide}));
+  return stripeCache.get(color);
+}
+const accCache=new Map();
+function accMat(color){
+  if(!accCache.has(color)) accCache.set(color,std({color,roughness:.6,envMapIntensity:.4}));
+  return accCache.get(color);
+}
 function gamerChair(x,z,ry,accent,lead=false){
   const g=new THREE.Group(); g.position.set(x,0,z); g.rotation.y=ry;
   g.userData.dynamic=true; room.add(g);
-  const acc=std({color:lead?0xc9a24b:accent,roughness:.6,envMapIntensity:.4});
+  const col=lead?0xc9a24b:accent;
+  const acc=accMat(col);
   const arms=new THREE.InstancedMesh(armGeo,M.dark,5);
   const wheels=new THREE.InstancedMesh(wheelGeo,M.joint,5);
   const d=new THREE.Object3D();
@@ -170,26 +182,28 @@ function gamerChair(x,z,ry,accent,lead=false){
   const gas=new THREE.Mesh(CYL(.028,.028,.3,10),M.chrome); gas.position.y=.23; g.add(gas);
   const seat=new THREE.Mesh(RB(.48,.085,.46,.03),M.chairSeat); seat.position.y=.51; seat.castShadow=true; g.add(seat);
   const sa=new THREE.Mesh(RB(.4,.02,.38,.01),acc); sa.position.y=.552; g.add(sa);
-  const back=new THREE.Mesh(CYL(.4,.4,.7,16,1,true,Math.PI-.72,1.44),
-    std({color:0x2a2f39,roughness:.75,side:THREE.DoubleSide}));
+  const back=new THREE.Mesh(CYL(.4,.4,.7,16,1,true,Math.PI-.72,1.44),backMat);
   back.position.set(0,.92,-.22); back.castShadow=true; g.add(back);
-  [0,1.24].forEach(o=>{ const st=new THREE.Mesh(CYL(.405,.405,.66,10,1,true,Math.PI-.72+o,.2),
-    std({color:lead?0xc9a24b:accent,roughness:.6,side:THREE.DoubleSide})); st.position.set(0,.92,-.22); g.add(st); });
+  [0,1.24].forEach(o=>{ const st=new THREE.Mesh(CYL(.405,.405,.66,10,1,true,Math.PI-.72+o,.2),stripeMat(col));
+    st.position.set(0,.92,-.22); g.add(st); });
   const head=new THREE.Mesh(RB(.24,.11,.085,.04),acc); head.position.set(0,1.26,-.17); g.add(head);
   const lum=new THREE.Mesh(RB(.28,.13,.075,.04),acc); lum.position.set(0,.7,-.15); g.add(lum);
   [-1,1].forEach(s=>{ const v=new THREE.Mesh(RB(.045,.18,.055,.012),M.dark); v.position.set(s*.28,.6,0); g.add(v);
     const p=new THREE.Mesh(RB(.075,.028,.22,.01),M.dark); p.position.set(s*.28,.7,.02); g.add(p); });
+  collapseLocal(g);            /* 13 peças → ~8 draw calls, mesmo visual */
   return g;
 }
 AGENTES.filter(a=>a.pose==='desk').forEach(a=>{ chairByAgent[a.id]=gamerChair(a.pos[0],a.pos[1],a.rot,a.cor,!!a.lead); });
 
+const confBackMat=std({color:0x2e343d,roughness:.8,side:THREE.DoubleSide});
 function confChair(x,z,ry){
   const g=new THREE.Group(); g.position.set(x,0,z); g.rotation.y=ry;
   g.userData.dynamic=true; room.add(g);
   const seat=new THREE.Mesh(RB(.46,.07,.44,.03),M.chairSeat); seat.position.y=.5; seat.castShadow=true; g.add(seat);
-  const back=new THREE.Mesh(curvedGeo(.44,.5,.05),std({color:0x2e343d,roughness:.8,side:THREE.DoubleSide}));
+  const back=new THREE.Mesh(curvedGeo(.44,.5,.05),confBackMat);
   back.position.set(0,.82,-.21); back.castShadow=true; g.add(back);
   [-1,1].forEach(s=>{ g.add(new THREE.Mesh(TUBE([[s*.2,.02,.2],[s*.22,.02,-.2],[s*.22,.48,-.22],[s*.2,.5,-.1]],.018,12),M.chrome)); });
+  collapseLocal(g);
   return g;
 }
 AGENTES.filter(a=>a.pose==='meet').forEach(a=>{ chairByAgent[a.id]=confChair(a.pos[0],a.pos[1],a.rot); });

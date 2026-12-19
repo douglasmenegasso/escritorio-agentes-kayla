@@ -5,7 +5,7 @@ import { $, toast, hhmmss, ddmmyyyy, desde } from './utils.js';
 import { AGENTES, EQUIPES, STATION_COUNT, EXEC_SOURCE } from './config.js';
 import { robots, robotsGroup, markLabelsDirty } from './robos.js';
 import { frameScene, flyTo, setPanIntent, clearPanIntent } from './camera.js';
-import { applyQuality, setShadows, renderFrame } from './postfx.js';
+import { applyQuality, setShadows, setGlow, renderFrame, QUALITY, refreshEmissive } from './postfx.js';
 import { setMode, setAutoMode, cycleMode } from './luz.js';
 import { holoMat } from './moveis.js';
 import { execOrder, execCounts, execStore, execsForAgent, execLabel, EXEC_STATUS, loadExecutions } from './telas.js';
@@ -30,16 +30,13 @@ controls.addEventListener('change',()=>{ if(!state.zoomHeld) state.zoomSync(); }
 
 bindRange('rngOrbitSpeed','valOrbit',v=>v.toFixed(2),v=>state.orbitSpeed=v);
 bindRange('rngFly','valFly',v=>v.toFixed(2),v=>state.flySpeed=v);
-bindRange('rngNeon','valNeon',v=>Math.round(v*100)+'%',v=>{ state.neon=v;
-  neonTargets.forEach(n=>n.m.emissiveIntensity=n.base*v*(state.glow?1:.45));
-  ledMats.forEach(m=>m.emissiveIntensity=2.6*v*(state.glow?1:.45));
-  keyGlowMats.forEach(m=>m.emissiveIntensity=1.8*v*(state.glow?1:.45)); });
+bindRange('rngNeon','valNeon',v=>Math.round(v*100)+'%',v=>{ state.neon=v; refreshEmissive(); });
 bindRange('rngScreens','valScreens',v=>Math.round(v*100)+'%',v=>{
   state.screens=v; screenMats.forEach(m=>m.color.setScalar(v)); });
 bindRange('rngSpeed','valSpeed',v=>Math.round(v*100)+'%',v=>state.speed=v);
 if(reduced){ $('rngSpeed').value=.6; $('rngSpeed').dispatchEvent(new Event('input')); }
 
-/* ---------- D-pad da tela: mesma direção das teclas e do arrastar ---------- */
+/* ---------- D-pad: mesma direção das teclas e do arrastar ---------- */
 ['up','down','left','right'].forEach(dir=>{
   const b=$('pad-'+dir); if(!b) return;
   const on=e=>{ e.preventDefault(); setPanIntent(dir,true); b.classList.add('on'); };
@@ -58,18 +55,29 @@ $('segDia').onclick=()=>{ setMode(false); toast('Dia forçado ☀ · clique Auto
 $('segNoite').onclick=()=>{ setMode(true); toast('Noite forçada 🌙 · clique Auto para voltar'); };
 $('btnMode').onclick=()=>cycleMode();
 
+/* ---------- qualidade: lembra a escolha e sincroniza os toggles ---------- */
+function syncQualityUI(){
+  const p=QUALITY[state.quality];
+  $('selQuality').value=state.quality;
+  const sh=$('tglShadows'), gl=$('tglGlow');
+  sh.checked=p.shadows&&state.shadows; sh.disabled=!p.shadows;
+  gl.checked=state.glow; gl.disabled=p.glow<=0;
+  const note=$('qualityNote');
+  if(note) note.textContent=state.quality==='baixa'
+    ? 'Leve: sem sombras, sem brilho, resolução reduzida'
+    : state.quality==='media'?'Média: sombras simples e brilho reduzido':'Alta: tudo ligado';
+}
+state.qualitySync=syncQualityUI;
 $('selQuality').onchange=e=>{ state.userQuality=true; applyQuality(e.target.value); };
 $('tglShadows').onchange=e=>setShadows(e.target.checked);
-$('tglGlow').onchange=e=>{ state.glow=e.target.checked;
-  neonTargets.forEach(n=>n.m.emissiveIntensity=n.base*state.neon*(state.glow?1:.45));
-  ledMats.forEach(m=>m.emissiveIntensity=2.6*state.neon*(state.glow?1:.45));
-  keyGlowMats.forEach(m=>m.emissiveIntensity=1.8*state.neon*(state.glow?1:.45)); };
+$('tglGlow').onchange=e=>setGlow(e.target.checked);
 $('tglOrbit').onchange=e=>{ state.orbit=e.target.checked; };
 $('tglLabels').onchange=e=>{ state.labels=e.target.checked; markLabelsDirty(); };
+syncQualityUI();
 
-/* ---------- TV da DJC: nasce DESLIGADA, sempre ---------- */
-$('tglVideo').checked=false;
+/* ---------- TV: interruptor sempre reflete o estado real ---------- */
 function refreshVideoInfo(){
+  const tg=$('tglVideo'); if(tg) tg.checked=!!videoState.on;
   const el=$('videoInfo');
   if(el){
     if(!videoState.on) el.textContent='TV desligada · ligue para sintonizar um dos seus 16 canais';
@@ -87,6 +95,7 @@ function refreshVideoInfo(){
   if(t){ t.disabled=videoState.busy; t.textContent=videoState.busy?'⏳ Sintonizando…':(videoState.on?'🔀 Trocar vídeo':'📺 Ligar e sortear'); }
 }
 videoState.onUpdate=refreshVideoInfo;
+$('tglVideo').checked=false;
 $('tglVideo').onchange=e=>{ setVideoOn(e.target.checked);
   toast(e.target.checked?'TV da DJC ligada 📺':'TV da DJC desligada'); };
 $('btnVideo').onclick=()=>{ shuffleVideo(); toast(videoState.on?'Trocando para outro canal da sua lista 🔀':'Ligando a TV da DJC 📺'); };
@@ -120,7 +129,12 @@ export function deselect(){
   $('legend').style.display='';
   markLabelsDirty();
 }
-function resetCamera(){ deselect(); frameScene(true); flyTo(controls.target.clone(),1,700); }
+/* Enquadrar / R: zera zoom E pan (frameScene limpa o resíduo do damping) */
+function resetCamera(){
+  deselect(); clearPanIntent();
+  frameScene(true);
+  flyTo(controls.target.clone(),1,600);
+}
 $('btnReset').onclick=resetCamera;
 $('btnOverview').onclick=resetCamera;
 $('btnCardClose').onclick=deselect;
@@ -160,7 +174,7 @@ addEventListener('keydown',e=>{
   if(k==='o'){ $('tglOrbit').checked=!$('tglOrbit').checked; $('tglOrbit').dispatchEvent(new Event('change')); }
 });
 
-/* ---------- roster + legenda ---------- */
+/* ---------- roster ---------- */
 const rosterEl=$('roster');
 const rosterDots=new Map();
 AGENTES.forEach(a=>{
@@ -226,7 +240,7 @@ function paintCardTask(a){
   } else { prog.style.display='none'; $('cardProgFill').style.width='0'; }
 }
 
-/* ---------- lista de execuções: patch pontual, sem piscar ---------- */
+/* ---------- execuções: patch pontual ---------- */
 const execList=$('execList');
 const execEmpty=$('execEmpty');
 const execNodes=new Map();
@@ -351,7 +365,7 @@ renderer.domElement.addEventListener('pointerup',e=>{
 });
 renderer.domElement.addEventListener('pointermove',e=>{
   if(e.pointerType==='touch') return;
-  const now=performance.now(); if(now-hoverThrottle<140) return; hoverThrottle=now;
+  const now=performance.now(); if(now-hoverThrottle<160) return; hoverThrottle=now;
   const aid=pick(e.clientX,e.clientY);
   const h=aid?robots.find(r=>r.a.id===aid):null;
   if(h!==lastHover){ lastHover=h; state.hovered=h; markLabelsDirty(); }

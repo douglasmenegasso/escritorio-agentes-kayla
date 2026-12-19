@@ -62,23 +62,19 @@ for(let i=0;i<6;i++){
   s.position.set(9.4+i*.18,2.7,-ROOM_D/2+.05); room.add(s);
 }
 
-/* =====================================================================
-   TELÃO 12 × 4,2 m — três blocos, sem vídeo.
-   drawPanel só é chamado quando o telão está visível e o conteúdo muda.
-===================================================================== */
+/* ===================== TELÃO (três blocos, sem vídeo) ===================== */
 const [panelC,panelX]=makeCanvas(1280,448); const panelTex=canvasTex(panelC);
 const TW=12, TH=4.2, TX=-3.4, TY=3.25;
 const WALL_Z=-ROOM_D/2+.185;
 let panelSig='';
-export function panelSignature(){ return execVersion+'|'+Math.floor(Date.now()/500); }
+const _pv=new THREE.Vector3();
 export function panelVisible(){
   if(camera.position.z<=-7.8) return false;
   _pv.set(TX,TY,WALL_Z).project(camera);
   return _pv.z<=1&&Math.abs(_pv.x)<2.2&&Math.abs(_pv.y)<2.2;
 }
-const _pv=new THREE.Vector3();
 export function drawPanel(t=0){
-  const sig=panelSignature();
+  const sig=execVersion+'|'+Math.floor(Date.now()/500);
   if(sig===panelSig) return;
   panelSig=sig;
   const x=panelX,W=1280,H=448;
@@ -295,9 +291,7 @@ artFrame(.85,1.1,5.3,3.4,(x,w,h)=>{ x.fillStyle='#141a26'; x.fillRect(0,0,w,h);
   x.fillStyle='#9aa5ba'; x.font='600 26px "Space Grotesk", Arial'; x.fillText('KAYLA',w/2,h*.78);
   x.strokeStyle='rgba(245,185,66,.5)'; x.lineWidth=4; x.strokeRect(14,14,w-28,h-28); });
 
-/* =====================================================================
-   TV DA DJC — vinheta (canvas) enquanto desligada/carregando.
-===================================================================== */
+/* ===================== TV DA DJC ===================== */
 const TV={ w:5.0, h:2.8125, x:-ROOM_W/2+.1, y:3.55, z:0.35 };
 const [tvC,tvX]=makeCanvas(640,360); const tvTex=canvasTex(tvC);
 export function tvVisible(){
@@ -376,9 +370,8 @@ export function drawTV(t){
 }
 
 /* =====================================================================
-   VÍDEO — DESLIGADO POR PADRÃO.
-   Nenhum iframe, nenhum DOM de vídeo e nenhuma rede do YouTube até o
-   Douglas ligar. Nada é gravado: toda visita começa desligada.
+   VÍDEO — desligado por padrão; iframe SÓ ao ligar e DESTRUÍDO ao
+   desligar (nada de player residual consumindo CPU depois de off).
 ===================================================================== */
 export const videoState={
   on:false, ready:false, muted:true, busy:false, live:false, confirmed:false,
@@ -451,7 +444,7 @@ function onPlayerMessage(ev){
   }
 }
 function playCurrent(my){
-  if(my!==token) return;
+  if(my!==token||!iframe) return;
   const ch=queue[qi]; if(!ch) return;
   currentCh=ch;
   videoState.confirmed=false;
@@ -476,7 +469,6 @@ function tune(){
   notify(); drawTV(0);
   playCurrent(my);
 }
-/* cria o iframe SOMENTE no primeiro "ligar" do usuário */
 function ensurePlayer(){
   if(layer) return;
   layer=document.createElement('div');
@@ -503,7 +495,17 @@ function ensurePlayer(){
   document.body.appendChild(layer);
   addEventListener('message',onPlayerMessage);
 }
-/* chamado no boot: NÃO cria iframe, NÃO faz rede, NÃO toca nada */
+/* desligar remove o player de verdade: FPS volta ao normal */
+function destroyPlayer(){
+  clearTimers();
+  removeEventListener('message',onPlayerMessage);
+  if(iframe){ try{ iframe.src='about:blank'; }catch(_){} iframe.remove(); iframe=null; }
+  if(frameEl){ frameEl.remove(); frameEl=null; }
+  if(layer){ layer.remove(); layer=null; }
+  videoState.url=''; videoState.videoId=''; videoState.live=false;
+  videoState.confirmed=false; videoState.busy=false;
+  lastSig='';
+}
 export function initVideo(){
   videoState.ready=true;
   videoState.on=false;
@@ -527,13 +529,9 @@ export function setVideoOn(on){
   if(on){
     ensurePlayer();
     if(layer) layer.style.display='';
-    if(!videoState.url) tune(); else { ytCommand('playVideo'); armReveal(); }
+    tune();
   } else {
-    clearTimers();
-    ytCommand('pauseVideo');
-    if(layer) layer.style.display='none';
-    videoState.live=false; videoState.busy=false;
-    if(frameEl) frameEl.classList.remove('live');
+    destroyPlayer();
     videoState.status='TV desligada';
     drawTV(0);
   }

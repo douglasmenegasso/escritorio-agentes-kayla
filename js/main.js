@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { renderer, camera, controls, state, ledMats, keyGlowMats } from './core.js';
+import { renderer, camera, controls, state, stats, collapseStatic,
+         ledMats, keyGlowMats } from './core.js';
 import { $, clamp, hideLoader, fail, toast, redrawFns, freezeStatic, TAU } from './utils.js';
 import { EXEC_REFRESH_MS } from './config.js';
 import { room, drawPanel, panelVisible, drawTV, tvVisible, clockHands,
@@ -13,19 +14,21 @@ import { frameScene, refit, orientFor, flyTo, updateCamera } from './camera.js';
 import { renderExecs } from './ui.js';
 
 try{
+  /* qualidade lembrada; nunca Alta por padrão */
   state.quality=initialQuality;
-  $('selQuality').value=state.quality;
+  $('selQuality').value=initialQuality;
   frameScene(true);
-  controls.update();
-  applyQuality(state.quality,true);
+  applyQuality(initialQuality,true);
   camera.zoom=1.04; camera.updateProjectionMatrix();
 
   syncAutoMode(true);
   applyMode();
   setInterval(()=>syncAutoMode(false),30000);
 
+  /* colapso da sala estática: ~700 draw calls → ~40 */
+  collapseStatic(room);
   freezeStatic(room);
-  initVideo();                 /* TV desligada: sem iframe, sem rede */
+  initVideo();
   resizeVideo();
   markLabelsDirty();
 
@@ -52,18 +55,19 @@ try{
     wdN++;
     const ok=Number.isFinite(renderer.toneMappingExposure)&&renderer.toneMappingExposure>=.8&&renderer.toneMappingExposure<=1.3
       &&state.modeT>=0&&state.modeT<=1;
-    if(!ok){ state.modeT=clamp(state.modeT,0,1); console.warn('[JARVIS] watchdog corrigiu um valor fora de faixa.'); }
-    if(wdN>=12){ console.info('[JARVIS] autoteste 60s: exposição estável ✔'); clearInterval(watchdog); }
+    if(!ok){ state.modeT=clamp(state.modeT,0,1); }
+    if(wdN>=12){ console.info('[JARVIS] autoteste 60s ok · draw calls:',renderer.info.render.calls); clearInterval(watchdog); }
   },5000);
 
   const clock=new THREE.Clock();
   let frames=0,fpsTime=0,firstFrame=false,lowFps=0;
   let ledHue=.52, ledAcc=0, clockAcc=0, panelAcc=0, tvAcc=0, execAcc=0, screenAcc=0;
-  let lastModeT=-1, lastGlow=null, shadowTick=0, holoAcc=0;
+  let lastModeT=-1, lastGlow=-1, shadowTick=0, holoAcc=0;
   const NLED=ledMats.length, NKEY=keyGlowMats.length, NROB=robots.length;
   const holoR1=holoGroup.children[1], holoR2=holoGroup.children[2];
+  const fpsChip=$('fpsChip'), fpsB=fpsChip.querySelector('b');
 
-  flyTo(controls.target.clone(),1,700);
+  flyTo(controls.target.clone(),1,650);
   setTimeout(hideLoader,1500);
   setTimeout(()=>{ if(bambino) toast('👑 Bambino (J.A.R.V.I.S.) está na primeira estação, à esquerda'); },2600);
 
@@ -73,24 +77,22 @@ try{
 
     updateCamera(dt);
 
-    /* dia/noite: interpola sempre, reaplica luzes só quando muda */
     state.modeT=clamp(state.modeT+(state.modeTarget-state.modeT)*Math.min(1,dt*2.6),0,1);
-    if(Math.abs(state.modeT-lastModeT)>2e-4||state.glow!==lastGlow){
-      lastModeT=state.modeT; lastGlow=state.glow; applyMode();
+    const gnow=state.glow?state.glowScale:0;
+    if(Math.abs(state.modeT-lastModeT)>2e-4||gnow!==lastGlow){
+      lastModeT=state.modeT; lastGlow=gnow; applyMode();
     }
 
-    /* LEDs: matiz lentíssimo → 6 Hz */
     ledHue=(ledHue+dt*.02)%1;
     ledAcc+=dt;
-    if(ledAcc>=.166){
+    if(ledAcc>=.2&&state.glow){
       ledAcc=0;
       for(let i=0;i<NLED;i++) ledMats[i].emissive.setHSL((ledHue+i*.17)%1,.85,.6);
       for(let i=0;i<NKEY;i++) keyGlowMats[i].emissive.setHSL((ledHue+.15+i*.11)%1,.85,.55);
     }
 
-    /* holograma: 30 Hz é visualmente igual a 60 e metade do custo */
     holoAcc+=dt;
-    if(holoAcc>=.033){
+    if(holoAcc>=.05){
       holoAcc=0;
       holoGroup.rotation.y=t*.5;
       holoR1.rotation.z=t*.7;
@@ -100,20 +102,17 @@ try{
 
     updateExecutions(dt);
     updateGroups(dt,t);
-
-    /* robôs: andando/falando/em foco a 60 Hz; parados a 30 Hz.
-       Isso corta pela metade as atualizações de matriz da subárvore. */
+    const idleStep=state.quality==='baixa'?.05:.0333;   /* Leve: idle a 20 Hz */
     for(let i=0;i<NROB;i++){
       const r=robots[i];
       r.animAcc+=dt;
       const idle=r.mode==='home'&&state.faceView!==r&&!(r.group&&r.group.state==='chat');
-      if(idle&&r.animAcc<.0333) continue;
+      if(idle&&r.animAcc<idleStep) continue;
       const use=r.animAcc; r.animAcc=0;
       updateRobot(r,use,t);
     }
     updateLabels(dt);
 
-    /* relógio de parede: 8 Hz */
     clockAcc+=dt;
     if(clockAcc>=.125){
       clockAcc=0;
@@ -124,8 +123,7 @@ try{
       clockHands.h.rotation.z=-hr/12*TAU;
     }
 
-    /* monitores: 4 Hz de varredura + assinatura por job */
-    const mul=QUALITY[state.quality].texMul*(camera.zoom<.8?2:1);
+    const mul=QUALITY[state.quality].texMul*(camera.zoom<.8?1.6:1);
     screenAcc+=dt;
     if(screenAcc>=.25){
       const step=screenAcc; screenAcc=0;
@@ -140,12 +138,11 @@ try{
     panelAcc+=dt;
     if(panelAcc>=.5*mul){ panelAcc=0; if(panelVisible()) drawPanel(t); }
     tvAcc+=dt;
-    const tvEvery=videoState.on?.5:1.5;
+    const tvEvery=videoState.on?.5:2;
     if(tvAcc>=tvEvery*mul){ tvAcc=0; if(tvVisible()) drawTV(t); }
 
     execAcc+=dt; if(execAcc>=1){ execAcc=0; renderExecs(); }
 
-    /* sombras: só com movimento; parado, 1×/s */
     if(renderer.shadowMap.enabled){
       shadowTick++;
       let moving=false;
@@ -162,8 +159,10 @@ try{
     frames++; fpsTime+=dt;
     if(fpsTime>=.5){
       const fps=Math.round(frames/fpsTime); frames=0; fpsTime=0;
-      const b=$('fpsChip').querySelector('b'); b.textContent=fps;
-      b.className=fps>=48?'fps-ok':fps>=28?'fps-mid':'fps-bad';
+      fpsB.textContent=fps;
+      fpsB.className=fps>=48?'fps-ok':fps>=28?'fps-mid':'fps-bad';
+      stats.draws=renderer.info.render.calls;
+      fpsChip.title=`${stats.draws} draw calls · pixelRatio ${renderer.getPixelRatio().toFixed(2)} · qualidade ${state.quality}`;
       if(!state.userQuality){
         if(fps<30){ lowFps+=.5;
           if(lowFps>=2){

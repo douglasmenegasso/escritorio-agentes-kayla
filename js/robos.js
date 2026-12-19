@@ -21,11 +21,6 @@ function facePanelGeo(w,h,sag){
 }
 const FACE_SCR=facePanelGeo(.175,.105,.038), FACE_BEZ=facePanelGeo(.192,.122,.048);
 
-/* =====================================================================
-   FUSÃO DE PEÇAS ESTÁTICAS (mesmo material, mesmo pai)
-   Visual idêntico, mas ~16 objetos/draw calls a menos POR ROBÔ.
-   As geometrias fundidas são construídas UMA vez e compartilhadas.
-===================================================================== */
 const _m=new THREE.Matrix4(), _q=new THREE.Quaternion(), _e=new THREE.Euler(),
       _p=new THREE.Vector3(), _s=new THREE.Vector3();
 function fuse(parts){
@@ -71,14 +66,8 @@ const G_EARS=fuse([
   {g:CYL(.023,.023,.014,10),p:[-.106,.08,-.005],r:[0,0,Math.PI/2]},
   {g:CYL(.023,.023,.014,10),p:[.106,.08,-.005],r:[0,0,Math.PI/2]}
 ]);
-const G_ELBOW=fuse([
-  {g:SPH(.035,12,8),p:[0,0,0]},
-  {g:CAP(.031,.16),p:[0,-.10,0]}
-]);
-const G_KNEE=fuse([
-  {g:SPH(.044,12,8),p:[0,0,0]},
-  {g:RB(.078,.05,.16,.02),p:[0,-.42,.03]}
-]);
+const G_ELBOW=fuse([{g:SPH(.035,12,8),p:[0,0,0]},{g:CAP(.031,.16),p:[0,-.10,0]}]);
+const G_KNEE=fuse([{g:SPH(.044,12,8),p:[0,0,0]},{g:RB(.078,.05,.16,.02),p:[0,-.42,.03]}]);
 function handGeo(side){
   return fuse([
     {g:RB(.055,.07,.038,.014),p:[0,0,0]},
@@ -90,11 +79,7 @@ const G_PAD=SPH(1,14,10), G_UP=CAP(.037,.18), G_THIGH=CAP(.049,.24), G_SHIN=CAP(
 const G_HELMET=SPH(1,20,14), G_CORE=CYL(.019,.019,.012,12), G_SLIT=BOX(.10,.014,.006);
 const G_RING=TOR(.32,.018,Math.PI*2,28);
 
-/* =====================================================================
-   ETIQUETAS — menores e proporcionais, ainda legíveis.
-   Canvas/textura em cache; tamanho em pixels de tela (não encolhe ao
-   afastar). SEM haste/fio: a etiqueta fica junto do robô.
-===================================================================== */
+/* etiquetas menores, sem haste, canvas em cache */
 function labelSprite(a,mini){
   const W=mini?288:384, H=mini?82:146;
   const team=EQUIPES[a.equipe].cor;
@@ -133,7 +118,6 @@ function labelSprite(a,mini){
   const tex=canvasTex(c); draw(); redrawFns.push(draw);
   const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:tex,transparent:true,depthTest:false,depthWrite:false}));
   sp.center.set(.5,0); sp.renderOrder=mini?60:61; sp.visible=false; sp.userData.aid=a.id;
-  /* ~23% menor que antes: nome ≈ 16,5 px, cargo ≈ 11 px na tela */
   sp.userData.px=mini?{w:100,h:100*H/W}:{w:132,h:132*H/W};
   return sp;
 }
@@ -183,7 +167,6 @@ function drawFace(r,t){
   else { x.fillStyle=hexA(col,.22); rr(x,112,126,32,4,2); x.fill(); }
   r.face.tex.needsUpdate=true;
 }
-/* escrita com guarda: não suja matriz/uniform quando o valor não muda */
 function setRY(o,v){ if(Math.abs(o.rotation.y-v)>1e-4) o.rotation.y=v; }
 function setRX(o,v){ if(Math.abs(o.rotation.x-v)>1e-4) o.rotation.x=v; }
 function setPY(o,v){ if(Math.abs(o.position.y-v)>1e-5) o.position.y=v; }
@@ -210,8 +193,8 @@ function buildRobot(a){
   const head=new THREE.Group(); head.position.y=.57; hips.add(head);
   const helmet=new THREE.Mesh(G_HELMET,armor);
   helmet.scale.set(.105,.12,.108); helmet.position.y=.08; helmet.castShadow=true; head.add(helmet);
-  head.add(new THREE.Mesh(G_HEAD_JOINT,jointMat));
-  head.add(new THREE.Mesh(G_EARS,goldMat));
+  const headJoint=new THREE.Mesh(G_HEAD_JOINT,jointMat); head.add(headJoint);
+  const ears=new THREE.Mesh(G_EARS,goldMat); head.add(ears);
   const [fc,fx]=makeCanvas(256,152); const faceTex=canvasTex(fc);
   const faceMat=std({color:0x000000,emissive:0xffffff,emissiveMap:faceTex,emissiveIntensity:1.7,roughness:.28,metalness:0});
   const scr=new THREE.Mesh(FACE_SCR,faceMat); scr.position.set(0,.08,.1185); head.add(scr);
@@ -224,8 +207,8 @@ function buildRobot(a){
     const el=new THREE.Group(); el.position.y=-.24; sh.add(el);
     const fore=new THREE.Mesh(G_ELBOW,armor); fore.castShadow=true; el.add(fore);
     const hand=new THREE.Group(); hand.position.y=-.22; el.add(hand);
-    hand.add(new THREE.Mesh(side<0?G_HAND_L:G_HAND_R,jointMat));
-    return {sh,el,hand};
+    const hm=new THREE.Mesh(side<0?G_HAND_L:G_HAND_R,jointMat); hand.add(hm);
+    return {sh,el,hand,hm};
   }
   const armL=arm(-1),armR=arm(1);
   function leg(side){
@@ -252,6 +235,7 @@ function buildRobot(a){
   root.traverse(o=>{ o.userData.aid=a.id; });
   const r={a,idx:robots.length,root,hips,head,armL,armR,legL,legR,labelFull,labelMini,labelY,bubble,ring,
     visorMat,reactorMat,faceMat,
+    detail:[headJoint,ears,armL.hm,armR.hm,slit],
     face:{c:fc,x:fx,tex:faceTex},eyeColor,
     eye:{blink:0,blinkT:rand(1.2,4.5),blinkPhase:0,lx:0,ly:0,tx:0,ty:0,sacT:rand(.4,2)},
     faceAcc:rand(0,.07),animAcc:0,
@@ -261,7 +245,7 @@ function buildRobot(a){
     poseT:seated?0:1,mode:'home',
     path:null,pathIdx:0,walkPh:rand(0,Math.PI*2),group:null,
     phase:rand(0,Math.PI*2),
-    lab:{sx:0,sy:0,onScreen:true,screenH:120,lx:a.pos[0],lz:a.pos[1],lm:'home'}};
+    lab:{sx:0,sy:0,onScreen:true,screenH:120,lx:a.pos[0],lz:a.pos[1],lm:'home',lod:true}};
   const dyn=new Set([ring,labelFull,labelMini,bubble.sp]);
   root.traverse(o=>{ if(o.isMesh&&!dyn.has(o)){ o.updateMatrix(); o.matrixAutoUpdate=false; } });
   drawFace(r,0); robots.push(r);
@@ -269,7 +253,6 @@ function buildRobot(a){
 AGENTES.forEach(buildRobot);
 export const bambino=robots.find(r=>r.a.id==='bambino');
 
-/* ===================== NAVEGAÇÃO ===================== */
 const OBST=[
   {t:'r',x1:-8.4,z1:-6.9,x2:2.75,z2:-5.6},
   {t:'r',x1:4.65,z1:-6.9,x2:8.55,z2:-5.6},
@@ -326,7 +309,6 @@ function goHome(r){
   r.path=null; r.pathIdx=0; r.mode='home';
 }
 
-/* ===================== VIDA SOCIAL ===================== */
 const DIALOGOS=[
   ['O lote de pedidos travou de novo?','Não, era fila do WhatsApp. Já normalizei.','Boa. Avisa o pessoal da verificação.'],
   ['Fechou a arte da capa?','Falta só o logo em alta resolução.','Te mando em dois minutos, calma.'],
@@ -453,10 +435,10 @@ export function updateRobot(r,dt,t){
   setRX(r.armL.sh,shL); setRX(r.armR.sh,shR);
   setRX(r.armL.el,elL); setRX(r.armR.el,elR);
   const hi=(state.hovered===r||state.selected===r)?1:0;
-  const glowBase=state.glow?1:.45;
-  r.visorMat.emissiveIntensity=clamp((2+Math.sin(t*2.3+ph)*.22+hi)*glowBase,0,4);
-  r.reactorMat.emissiveIntensity=clamp(3.2*(1+.18*Math.sin(t*3+ph))*Math.max(.25,state.neon)*glowBase,0,6.5);
-  r.faceMat.emissiveIntensity=clamp((1.65*Math.max(.4,state.neon)+hi*.45)*glowBase,0,3.2);
+  const gb=state.glow?state.glowScale:0;
+  r.visorMat.emissiveIntensity=clamp((2+Math.sin(t*2.3+ph)*.22+hi)*gb,0,4);
+  r.reactorMat.emissiveIntensity=clamp(3.2*(1+.18*Math.sin(t*3+ph))*Math.max(.25,state.neon)*gb,0,6.5);
+  r.faceMat.emissiveIntensity=clamp((1.65*Math.max(.4,state.neon)+hi*.45)*gb,0,3.2);
   const e=r.eye;
   e.blinkT-=dt;
   if(e.blinkT<=0&&e.blinkPhase<=0){ e.blinkPhase=.15; e.blinkT=rand(2.2,6)+(Math.random()<.2?.18:0); }
@@ -477,10 +459,7 @@ export function updateRobot(r,dt,t){
   if(r.ring.visible){ const s=1+Math.sin(t*4)*.08; r.ring.scale.set(s,s,1); }
 }
 
-/* =====================================================================
-   LAYOUT DAS ETIQUETAS — sem haste, deslocamento mínimo.
-   Só recalcula quando câmera/robôs/estado mudam; nada por frame.
-===================================================================== */
+/* layout das etiquetas + LOD de detalhes dos robôs */
 const _pv=new THREE.Vector3();
 const S={x:0,y:0,z:0};
 const OCC=[]; let occN=0;
@@ -549,6 +528,13 @@ function placeLabel(r,sp,sx,sy,px2w,k,avoidScreens){
   }
   return false;
 }
+/* longe, os micro-detalhes somem: −5 draw calls por robô */
+function applyLOD(r){
+  const want=r.lab.screenH>72;
+  if(want===r.lab.lod) return;
+  r.lab.lod=want;
+  for(let i=0;i<r.detail.length;i++) r.detail[i].visible=want;
+}
 export function layoutLabels(){
   const px2w=(2*state.frustum)/(innerHeight*camera.zoom);
   const k=clamp(innerHeight/900,1,1.15);
@@ -557,25 +543,25 @@ export function layoutLabels(){
     const r=robots[i];
     r.labelFull.visible=false; r.labelMini.visible=false; r.lab.onScreen=false;
   }
-  if(!state.labels) return;
   for(let i=0;i<SCREEN_ZONES.length;i++) zoneRect(SCREEN_ZONES[i]);
   for(let i=0;i<robots.length;i++){
     const r=robots[i];
     r.head.getWorldPosition(_pv);
     const s=toScreen(_pv.x,_pv.y+.08,_pv.z);
-    if(s.z>1) continue;
-    pushOcc(s.x-20*k,s.y-24*k,40*k,48*k);
+    if(s.z<=1) pushOcc(s.x-20*k,s.y-24*k,40*k,48*k);
   }
-  for(let i=0;i<robots.length;i++){
-    const r=robots[i];
-    if(!r.bubble.sp.visible) continue;
-    r.root.getWorldPosition(_pv);
-    const s=toScreen(_pv.x,_pv.y+(r.home.seated?1.56:1.78),_pv.z);
-    if(s.z>1) continue;
-    const pw=r.bubble.sp.userData.px, sc=r.bubble.scale;
-    const w=pw.w*k*sc, h=pw.h*k*sc;
-    r.bubble.sp.scale.set(pw.w*k*px2w*sc,pw.h*k*px2w*sc,1);
-    pushOcc(s.x-w/2,s.y-h,w,h);
+  if(state.labels){
+    for(let i=0;i<robots.length;i++){
+      const r=robots[i];
+      if(!r.bubble.sp.visible) continue;
+      r.root.getWorldPosition(_pv);
+      const s=toScreen(_pv.x,_pv.y+(r.home.seated?1.56:1.78),_pv.z);
+      if(s.z>1) continue;
+      const pw=r.bubble.sp.userData.px, sc=r.bubble.scale;
+      const w=pw.w*k*sc, h=pw.h*k*sc;
+      r.bubble.sp.scale.set(pw.w*k*px2w*sc,pw.h*k*px2w*sc,1);
+      pushOcc(s.x-w/2,s.y-h,w,h);
+    }
   }
   for(let i=0;i<robots.length;i++){
     const r=robots[i];
@@ -585,8 +571,6 @@ export function layoutLabels(){
   orderIdx.sort(cmpOrder);
   for(let oi=0;oi<orderIdx.length;oi++){
     const r=robots[orderIdx[oi]];
-    if(r.bubble.sp.visible) continue;
-    if(state.faceView===r&&camera.zoom>3) continue;
     r.root.getWorldPosition(_pv);
     const base=toScreen(_pv.x,_pv.y+r.labelY,_pv.z);
     const sx=base.x, sy=base.y, sz=base.z;
@@ -594,8 +578,12 @@ export function layoutLabels(){
     r.lab.screenH=Math.abs(top.y-sy);
     r.lab.sx=sx; r.lab.sy=sy;
     r.lab.lx=r.root.position.x; r.lab.lz=r.root.position.z; r.lab.lm=r.mode;
+    applyLOD(r);
     if(sz>1||sx<-90||sx>innerWidth+90||sy<64||sy>innerHeight-14) continue;
     r.lab.onScreen=true;
+    if(!state.labels) continue;
+    if(r.bubble.sp.visible) continue;
+    if(state.faceView===r&&camera.zoom>3) continue;
     if(placeLabel(r,r.labelFull,sx,sy,px2w,k,true)) continue;
     if(placeLabel(r,r.labelMini,sx,sy,px2w,k,true)) continue;
     pendIdx[pendN++]=orderIdx[oi];

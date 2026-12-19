@@ -12,16 +12,9 @@ const _fr=new THREE.Vector3(),_fu=new THREE.Vector3(),_fv=new THREE.Vector3(),_p
 const axisX=new THREE.Vector3(), axisY=new THREE.Vector3(), mv=new THREE.Vector3();
 let interacting=false;
 const keys=new Set();
-/* intenção do D-pad da tela: mesma convenção das teclas e do arrastar */
 const pad={x:0,y:0};
 
-/* =====================================================================
-   CONVENÇÃO ÚNICA DE MOVIMENTO
-   O CONTEÚDO segue a entrada: para cima → cena sobe; para baixo → desce;
-   esquerda → vai para a esquerda; direita → vai para a direita.
-   Câmera anda no sentido oposto ao conteúdo (igual ao pan do OrbitControls).
-   Teclas, setas, D-pad da tela e arrastar passam todos por aqui.
-===================================================================== */
+/* convenção única: o CONTEÚDO segue a entrada (arrastar, setas, WASD, D-pad) */
 controls.mouseButtons={ LEFT:THREE.MOUSE.PAN, MIDDLE:THREE.MOUSE.DOLLY, RIGHT:THREE.MOUSE.ROTATE };
 controls.touches={ ONE:THREE.TOUCH.PAN, TWO:THREE.TOUCH.DOLLY_ROTATE };
 function leftMode(rotate){ controls.mouseButtons.LEFT = rotate ? THREE.MOUSE.ROTATE : THREE.MOUSE.PAN; }
@@ -40,7 +33,6 @@ addEventListener('keydown',e=>{
 });
 addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));
 
-/* D-pad da tela: dir = left|right|up|down, on = pressionado */
 export function setPanIntent(dir,on){
   const v=on?1:0;
   if(dir==='left') pad.x=-v;
@@ -48,7 +40,7 @@ export function setPanIntent(dir,on){
   else if(dir==='up') pad.y=v;
   else if(dir==='down') pad.y=-v;
 }
-export function clearPanIntent(){ pad.x=0; pad.y=0; }
+export function clearPanIntent(){ pad.x=0; pad.y=0; keys.clear(); }
 
 export function orientFor(a){
   if(a>=1.45) return {az:Math.PI/4,      el:27*Math.PI/180, key:0};
@@ -76,9 +68,18 @@ function applyFrustum(m,a){
   camera.top=state.frustum; camera.bottom=-state.frustum;
   camera.updateProjectionMatrix();
 }
+/* limpa o resíduo do damping: sem isto o pan "voltava" depois do reset */
+function flushDamping(){
+  const d=controls.enableDamping;
+  controls.enableDamping=false;
+  controls.update();
+  controls.enableDamping=d;
+}
 export function frameScene(recenter){
   const a=innerWidth/innerHeight, o=orientFor(a);
   state.orientKey=o.key;
+  state.tween=null;
+  pad.x=0; pad.y=0; keys.clear();
   const dir=new THREE.Vector3(Math.sin(o.az)*Math.cos(o.el),Math.sin(o.el),Math.cos(o.az)*Math.cos(o.el));
   const tgt=recenter?new THREE.Vector3(0,1.7,0):controls.target.clone();
   controls.target.copy(tgt);
@@ -91,10 +92,10 @@ export function frameScene(recenter){
     m=measure();
   }
   applyFrustum(m,a);
-  controls.update();
+  flushDamping();
 }
 export function refit(){ applyFrustum(measure(),innerWidth/innerHeight); }
-export function flyTo(target,zoom,dur=750){
+export function flyTo(target,zoom,dur=650){
   state.tween={t0:performance.now(),dur,fromT:controls.target.clone(),toT:target.clone(),fromZ:camera.zoom,toZ:zoom};
 }
 
@@ -116,7 +117,6 @@ export function updateCamera(dt){
     }
   }
 
-  /* ---- entrada unificada: teclado + setas + D-pad, mesma direção ---- */
   let ix=pad.x, iy=pad.y;
   if(keys.has('d')||keys.has('arrowright')) ix+=1;
   if(keys.has('a')||keys.has('arrowleft'))  ix-=1;
@@ -128,12 +128,12 @@ export function updateCamera(dt){
     const e=camera.matrixWorld.elements;
     axisX.set(e[0],e[1],e[2]).normalize();
     axisY.set(e[4],e[5],e[6]).normalize();
-    const sp=(state.frustum/camera.zoom)*1.6*state.flySpeed*dt;
+    /* passo bem menor e proporcional ao zoom */
+    const sp=(state.frustum/camera.zoom)*.55*state.flySpeed*dt;
     mv.set(0,0,0);
-    /* conteúdo segue a entrada ⇒ câmera anda no sentido oposto */
     if(ix) mv.addScaledVector(axisX,-ix*sp);
     if(iy) mv.addScaledVector(axisY,-iy*sp);
-    if(vert) mv.y-=vert*sp;          /* Q: cena sobe · Z: cena desce */
+    if(vert) mv.y-=vert*sp;
     state.tween=null;
     camera.position.add(mv); controls.target.add(mv);
     if(controls.target.y<.15){ const d=.15-controls.target.y; controls.target.y+=d; camera.position.y+=d; }

@@ -7,19 +7,6 @@ import { clamp, lerp, $ } from './utils.js';
 
 const cSunDay=new THREE.Color(0xfff0d6), cSunNight=new THREE.Color(0x86a0d4), tmpC=new THREE.Color();
 
-/* =====================================================================
-   CICLO DIA/NOITE PELO RELÓGIO LOCAL REAL
-   ---------------------------------------------------------------------
-   Faixas (hora local do visitante):
-     00:00–06:00  noite plena         (blend = 1)
-     06:00–07:30  amanhecer           (noite → dia, suave)
-     07:30–17:30  dia pleno           (blend = 0)
-     17:30–19:00  entardecer          (dia → noite, suave)
-     19:00–24:00  noite plena         (blend = 1)
-   O blend alimenta os MESMOS presets Dia/Noite de sempre — nenhuma
-   luz nova, nenhum custo por frame. A reavaliação é periódica (main.js).
-   Manual (Dia/Noite) força na hora; Auto volta a seguir o relógio.
-===================================================================== */
 const DAWN_START=6.0, DAWN_END=7.5, DUSK_START=17.5, DUSK_END=19.0;
 const BOUNDS=[
   {h:DAWN_START, txt:'06:00 amanhecer'},
@@ -49,8 +36,6 @@ function nextBoundary(d){
   for(const b of BOUNDS) if(h<b.h) return b.txt;
   return BOUNDS[0].txt+' (amanhã)';
 }
-
-/* estado do ciclo vive no objeto de estado compartilhado */
 if(typeof state.modeAuto!=='boolean') state.modeAuto=true;
 if(typeof state.modeTarget!=='number') state.modeTarget=dayNightBlend();
 
@@ -66,9 +51,8 @@ export function applyMode(){
   scene.background.copy(tmpC.copy(BG_DAY).lerp(BG_NIGHT,t));
   scene.fog.color.copy(scene.background);
   backdropMat.color.copy(tmpC.copy(scene.background).multiplyScalar(.84));
-  pendantMat.emissiveIntensity=lerp(1.1,2.6,t)*(state.glow?1:.5);
+  pendantMat.emissiveIntensity=lerp(1.1,2.6,t)*(state.glow?state.glowScale:0);
 }
-
 function refreshModeUI(){
   const auto=state.modeAuto, night=state.modeT>.5;
   const segD=$('segDia'), segN=$('segNoite'), segA=$('segAuto');
@@ -86,7 +70,6 @@ function refreshModeUI(){
       : `Manual · ${night?'Noite':'Dia'} · clique Auto para seguir o relógio`;
   }
 }
-/* reavaliação leve: chamada na abertura e a cada 30 s (main.js) */
 export function syncAutoMode(snap){
   if(state.modeAuto){
     state.modeTarget=dayNightBlend();
@@ -95,7 +78,6 @@ export function syncAutoMode(snap){
   state.night=state.modeT>.5;
   refreshModeUI();
 }
-/* manual: força imediatamente o período escolhido */
 export function setMode(night){
   state.modeAuto=false;
   state.modeTarget=night?1:0;
@@ -106,7 +88,7 @@ export function setMode(night){
 export function setAutoMode(){
   state.modeAuto=true;
   state.modeTarget=dayNightBlend();
-  syncAutoMode(false);   /* alcança o período do relógio suavemente */
+  syncAutoMode(false);
 }
 export function cycleMode(){
   if(state.modeAuto) setMode(false);
