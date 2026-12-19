@@ -4,8 +4,8 @@ import {
   screenMat, glowMat, neonMat
 } from './core.js';
 import { M, floorTex } from './materiais.js';
-import { makeCanvas, rr, fitText, clamp, smoothPath, rand, pick, redrawFns, TAU, hhmmss, ddmmyyyy } from './utils.js';
-import { PAINEL_KAYLA, AGENTES, STATION_COUNT, TECH_CHANNELS, RECENT_POOL, TECH_NEWS } from './config.js';
+import { makeCanvas, rr, fitText, clamp, smoothPath, rand, redrawFns, TAU, hhmmss, ddmmyyyy } from './utils.js';
+import { PAINEL_KAYLA, AGENTES, STATION_COUNT, TECH_CHANNELS, TECH_NEWS } from './config.js';
 import { TEX, execOrder, execCounts, execStore, execColor, execLabel, EXEC_STATUS } from './telas.js';
 
 export const room=new THREE.Group(); scene.add(room);
@@ -290,7 +290,7 @@ artFrame(.85,1.1,5.3,3.4,(x,w,h)=>{ x.fillStyle='#141a26'; x.fillRect(0,0,w,h);
 
 /* =====================================================================
    TV DA DJC — 5,00 × 2,8125 m, entre o relógio e os quadros.
-   A vinheta aparece só enquanto sintoniza / sem sinal.
+   A vinheta aparece só enquanto carrega / sem sinal.
 ===================================================================== */
 const TV={ w:5.0, h:2.8125, x:-ROOM_W/2+.1, y:3.55, z:0.35 };
 const [tvC,tvX]=makeCanvas(640,360); const tvTex=canvasTex(tvC);
@@ -363,17 +363,15 @@ export function drawTV(t){
 }
 
 /* =====================================================================
-   VÍDEO NA TV DA DJC — SOMENTE os 16 canais de TECH_CHANNELS.
+   VÍDEO NA TV DA DJC — playlist de uploads do canal, direto no embed.
    ---------------------------------------------------------------------
-   Por canal, nesta ordem:
-     1. RSS oficial feeds/videos.xml?channel_id=UC… — os 4 proxies são
-        disparados EM PARALELO; o primeiro que devolver XML/JSON válido
-        vence. Parseia yt:videoId + título → toca um dos MAIS RECENTES.
-     2. RSS fora do ar (503 etc.) em todos → playlist de uploads UU…
-        derivada do channelId, direto no embed. Não precisa de proxy.
-     3. Se o canal não chegar a tocar, avança sozinho para o próximo
-        da lista, até um tocar. Nunca sai dos 16.
-   PROJEÇÃO: afim 2D sobre a TV (câmera ortográfica) — SEM CSS3D.
+   • Sorteia um dos 16 canais de TECH_CHANNELS (js/config.js).
+   • Toca  https://www.youtube.com/embed/videoseries?list=UU<id sem UC>
+     com autoplay mudo. O próprio player do YouTube entrega os vídeos
+     mais recentes do canal — não lemos RSS, não usamos proxy.
+   • 🔀 Trocar vídeo sorteia outro canal da lista (nunca repete o atual).
+   • Watchdog só reage a ERRO do player: aí passa ao próximo canal.
+   • PROJEÇÃO: afim 2D sobre a TV (câmera ortográfica) — SEM CSS3D.
 ===================================================================== */
 export const videoState={
   on:true, ready:false, muted:true, busy:false, live:false, confirmed:false,
@@ -383,116 +381,28 @@ export const videoState={
 const FRAME_W=1280, FRAME_H=720;
 let layer=null, frameEl=null, iframe=null;
 let lastSig='', lastHandle='', token=0;
-let revealT=0, hardT=0, loadT=0, stallT=0;
-let queue=[], qi=0;
+let revealT=0, hardT=0, loadT=0;
+let queue=[], qi=0, errStreak=0, currentCh=null;
 const _tl=new THREE.Vector3(), _tr=new THREE.Vector3(), _bl=new THREE.Vector3(), _cam=new THREE.Vector3();
-const FEED_CACHE='jvfd6_', FEED_TTL=20*60*1000;
-const rssDead=new Set();
 
 function notify(){ if(typeof videoState.onUpdate==='function') videoState.onUpdate(); }
-function lsGet(k){ try{ return localStorage.getItem(k); }catch(_){ return null; } }
-function lsSet(k,v){ try{ localStorage.setItem(k,v); }catch(_){} }
 
-/* ---- cadeia de proxies CORS, disparada em paralelo ---- */
-const PROXIES=[
-  u=>'https://api.allorigins.win/raw?url='+encodeURIComponent(u),
-  u=>'https://corsproxy.io/?url='+encodeURIComponent(u),
-  u=>'https://api.rss2json.com/v1/api.json?rss_url='+encodeURIComponent(u),
-  u=>'https://api.codetabs.com/v1/proxy?quest='+encodeURIComponent(u)
-];
-async function fetchText(url,ms){
-  const ctl=new AbortController();
-  const timer=setTimeout(()=>ctl.abort(),ms);
-  try{
-    const r=await fetch(url,{signal:ctl.signal,cache:'no-store'});
-    if(!r.ok) throw new Error('http '+r.status);
-    return await r.text();
-  } finally { clearTimeout(timer); }
-}
-/* parseia o XML oficial do YouTube OU o JSON do rss2json */
-function parseFeed(txt){
-  const out=[];
-  const s=(txt||'').trim();
-  if(s.startsWith('{')){
-    try{
-      const j=JSON.parse(s);
-      if(j&&Array.isArray(j.items)){
-        j.items.forEach(it=>{
-          const link=it.guid||it.link||'';
-          const m=/[?&]v=([0-9A-Za-z_-]{11})/.exec(link)||/\/([0-9A-Za-z_-]{11})$/.exec(link);
-          if(m) out.push({id:m[1],title:(it.title||'').trim(),published:it.pubDate||''});
-        });
-      }
-    }catch(_){}
-    return out;
-  }
-  const entries=s.match(/<entry>[\s\S]*?<\/entry>/g);
-  if(entries){
-    entries.forEach(e=>{
-      const id=(/<yt:videoId>([^<]+)<\/yt:videoId>/.exec(e)||[])[1];
-      const ti=(/<title>([^<]*)<\/title>/.exec(e)||[])[1];
-      const pu=(/<published>([^<]+)<\/published>/.exec(e)||[])[1];
-      if(id) out.push({id:id.trim(),title:(ti||'').trim(),published:pu||''});
-    });
-  }
-  if(!out.length){
-    const ids=s.match(/watch\?v=([0-9A-Za-z_-]{11})/g)||[];
-    const seen=new Set();
-    ids.forEach(v=>{ const id=v.slice(-11); if(!seen.has(id)){ seen.add(id); out.push({id,title:'',published:''}); } });
-  }
-  return out;
-}
-function raceProxies(feedUrl,ms){
-  return new Promise(resolve=>{
-    let done=false, pending=PROXIES.length;
-    const finish=v=>{ if(done) return; done=true; clearTimeout(guard); resolve(v); };
-    const guard=setTimeout(()=>finish(null),ms);
-    PROXIES.forEach(make=>{
-      fetchText(make(feedUrl),ms).then(txt=>{
-        const list=parseFeed(txt);
-        if(list.length) finish(list);
-        else if(--pending===0) finish(null);
-      }).catch(()=>{ if(--pending===0) finish(null); });
-    });
-  });
-}
-async function recentUploads(ch){
-  const key=FEED_CACHE+ch.channelId;
-  const raw=lsGet(key);
-  if(raw){
-    try{
-      const o=JSON.parse(raw);
-      if(o&&o.t&&(Date.now()-o.t)<FEED_TTL&&Array.isArray(o.list)&&o.list.length) return o.list;
-    }catch(_){}
-  }
-  if(rssDead.has(ch.channelId)) return null;
-  const feed='https://www.youtube.com/feeds/videos.xml?channel_id='+ch.channelId;
-  const list=await raceProxies(feed,7000);
-  if(list&&list.length){ lsSet(key,JSON.stringify({t:Date.now(),list})); return list; }
-  rssDead.add(ch.channelId);   /* não insiste nesta sessão; UU resolve */
-  return null;
-}
-function baseQuery(){
-  const q=['autoplay=1','mute=1','controls=1','rel=0','modestbranding=1','playsinline=1','enablejsapi=1'];
+/* UC… → UU…  = playlist de uploads do próprio canal */
+function uploadsList(ch){ return 'UU'+ch.channelId.slice(2); }
+function uploadsEmbed(ch){
+  const q=['autoplay=1','mute=1','controls=1','rel=0','modestbranding=1',
+           'playsinline=1','enablejsapi=1','loop=1'];
   if(location.protocol==='http:'||location.protocol==='https:')
     q.push('origin='+encodeURIComponent(location.origin));
-  return q;
-}
-function videoEmbed(id){
-  return 'https://www.youtube.com/embed/'+id+'?'+baseQuery().concat(['loop=1','playlist='+id]).join('&');
-}
-function uploadsEmbed(ch){
-  const uu='UU'+ch.channelId.slice(2);   /* UC… → UU… (uploads do canal) */
-  return 'https://www.youtube.com/embed/videoseries?list='+uu+'&'+baseQuery().concat(['loop=1']).join('&');
+  return 'https://www.youtube.com/embed/videoseries?list='+uploadsList(ch)+'&'+q.join('&');
 }
 function channelOrder(){
   const arr=TECH_CHANNELS.slice();
   for(let i=arr.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); const t=arr[i]; arr[i]=arr[j]; arr[j]=t; }
-  /* não repete o canal anterior na primeira posição, mas ele segue na fila */
   if(arr.length>1&&arr[0].handle===lastHandle){ const t=arr[0]; arr[0]=arr[arr.length-1]; arr[arr.length-1]=t; }
   return arr;
 }
-function clearTimers(){ clearTimeout(revealT); clearTimeout(hardT); clearTimeout(loadT); clearTimeout(stallT); }
+function clearTimers(){ clearTimeout(revealT); clearTimeout(hardT); clearTimeout(loadT); }
 function markLive(){
   if(!videoState.url||videoState.live) return;
   videoState.live=true;
@@ -504,83 +414,67 @@ function armReveal(){
   clearTimeout(revealT); clearTimeout(hardT); clearTimeout(loadT);
   videoState.live=false;
   if(frameEl) frameEl.classList.remove('live');
-  revealT=setTimeout(markLive,4500);    /* vinheta nunca fica presa */
-  hardT=setTimeout(markLive,11000);
-}
-/* se o canal não confirmar reprodução, vai para o próximo da lista */
-function armStall(my){
-  clearTimeout(stallT);
-  stallT=setTimeout(()=>{
-    if(my!==token||videoState.confirmed) return;
-    qi++;
-    playCurrent(my);
-  },16000);
+  revealT=setTimeout(markLive,4000);   /* a vinheta nunca fica presa */
+  hardT=setTimeout(markLive,10000);
 }
 function ytCommand(func,args){
   if(!iframe||!iframe.contentWindow) return;
   try{ iframe.contentWindow.postMessage(JSON.stringify({event:'command',func,args:args||[]}),'*'); }catch(_){}
 }
+/* watchdog: só age quando o PLAYER reporta erro */
 addEventListener('message',ev=>{
   if(!iframe||ev.source!==iframe.contentWindow) return;
   let d=ev.data;
   if(typeof d==='string'){ try{ d=JSON.parse(d); }catch(_){ return; } }
   if(!d||typeof d!=='object') return;
-  const st=d.info&&typeof d.info.playerState==='number'?d.info.playerState:null;
-  if(st===1){ videoState.confirmed=true; clearTimeout(stallT); markLive(); }
-  else if(d.event==='onReady') markLive();
+  const info=d.info;
+  const state_=info&&typeof info.playerState==='number'?info.playerState:null;
+  if(state_===1||d.event==='onReady'){
+    videoState.confirmed=true; errStreak=0; markLive(); return;
+  }
+  const errCode=(d.event==='onError')?(typeof info==='number'?info:1)
+    :(info&&typeof info.errorCode==='number'?info.errorCode:null);
+  if(errCode!==null){
+    errStreak++;
+    if(errStreak>TECH_CHANNELS.length){
+      videoState.url=''; videoState.busy=false; videoState.live=false;
+      if(frameEl) frameEl.classList.remove('live');
+      videoState.status='sem sinal · player recusou os canais agora';
+      videoState.warn='tente 🔀 Trocar vídeo';
+      notify(); drawTV(0); return;
+    }
+    qi++;
+    if(qi>=queue.length){ queue=channelOrder(); qi=0; }
+    playCurrent(token);
+  }
 });
 
-async function playCurrent(my){
+function playCurrent(my){
   if(my!==token) return;
-  if(qi>=queue.length){
-    videoState.url=''; videoState.videoId=''; videoState.busy=false;
-    videoState.status='sem sinal · nenhum canal da lista tocou';
-    videoState.warn='tente 🔀 Trocar vídeo';
-    if(frameEl) frameEl.classList.remove('live');
-    videoState.live=false;
-    notify(); drawTV(0);
-    return;
-  }
   const ch=queue[qi];
+  if(!ch) return;
+  currentCh=ch;
   videoState.confirmed=false;
   videoState.channelName=ch.nome; videoState.handle=ch.handle;
   videoState.videoId=''; videoState.title=''; videoState.published=''; videoState.warn='';
-  videoState.status='sintonizando '+ch.nome+'…';
-  notify(); drawTV(0);
-
-  /* 1. RSS oficial → vídeo mais recente */
-  let list=null;
-  try{ list=await recentUploads(ch); }catch(_){ list=null; }
-  if(my!==token) return;
-
-  if(list&&list.length){
-    const v=pick(list.slice(0,Math.max(1,RECENT_POOL)));
-    videoState.videoId=v.id; videoState.title=v.title; videoState.published=v.published;
-    videoState.url=videoEmbed(v.id);
-    videoState.status='carregando · '+ch.nome;
-  } else {
-    /* 2. fallback UU — sem proxy, sempre disponível para os 16 */
-    videoState.url=uploadsEmbed(ch);
-    videoState.warn='RSS indisponível · playlist de uploads';
-    videoState.status='carregando uploads · '+ch.nome;
-  }
+  videoState.url=uploadsEmbed(ch);
+  videoState.status='carregando · '+ch.nome;
   iframe.src=videoState.url;
-  armReveal(); armStall(my);
+  armReveal();
   lastHandle=ch.handle;
   videoState.busy=false;
   notify(); drawTV(0);
 }
-async function tune(){
+function tune(){
   const my=++token;
   clearTimers();
-  queue=channelOrder(); qi=0;
+  queue=channelOrder(); qi=0; errStreak=0;
   videoState.busy=true; videoState.live=false; videoState.confirmed=false; videoState.warn='';
   videoState.title=''; videoState.published=''; videoState.videoId=''; videoState.url='';
   videoState.status='sintonizando…';
   if(frameEl) frameEl.classList.remove('live');
-  if(iframe) iframe.src='about:blank';
   notify(); drawTV(0);
-  await playCurrent(my);
+  playCurrent(my);
 }
 
 export function initVideo(){
@@ -599,6 +493,7 @@ export function initVideo(){
   iframe.addEventListener('load',()=>{
     if(!videoState.url) return;
     ytCommand('addEventListener',['onStateChange']);
+    ytCommand('addEventListener',['onError']);
     ytCommand('mute'); ytCommand('playVideo');
     clearTimeout(loadT);
     loadT=setTimeout(markLive,1200);
@@ -625,11 +520,9 @@ export function setVideoOn(on){
 }
 export function resizeVideo(){ lastSig=''; }
 export function openVideoExternal(){
-  const u=videoState.videoId
-    ? 'https://www.youtube.com/watch?v='+videoState.videoId
-    : videoState.handle
-      ? 'https://www.youtube.com/'+videoState.handle+'/videos'
-      : 'https://www.youtube.com/';
+  const u=currentCh
+    ? 'https://www.youtube.com/playlist?list='+uploadsList(currentCh)
+    : 'https://www.youtube.com/';
   window.open(u,'_blank','noopener');
 }
 /* projeção afim exata: com câmera ortográfica o retângulo da TV vira um
