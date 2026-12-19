@@ -4,11 +4,11 @@ import { $, clamp, hideLoader, fail, toast, redrawFns, freezeStatic, TAU } from 
 import { EXEC_REFRESH_MS } from './config.js';
 import { room, drawPanel, drawTV, clockHands,
          initVideo, updateVideo, resizeVideo } from './sala.js';
-import { screenJobs, loadExecutions, execStore } from './telas.js';
+import { screenJobs, loadExecutions } from './telas.js';
 import { holoGroup } from './moveis.js';
 import { robots, updateGroups, updateRobot, layoutLabels, bambino } from './robos.js';
 import { renderFrame, QUALITY, applyQuality, initialQuality } from './postfx.js';
-import { applyMode, setMode } from './luz.js';
+import { applyMode, syncAutoMode } from './luz.js';
 import { frameScene, refit, orientFor, flyTo, updateCamera } from './camera.js';
 import { renderExecs } from './ui.js';
 
@@ -19,7 +19,11 @@ try{
   controls.update();
   applyQuality(state.quality,true);
   camera.zoom=1.04; camera.updateProjectionMatrix();
-  setMode(true);
+
+  /* nasce no período certo do relógio local e segue acompanhando */
+  syncAutoMode(true);
+  applyMode();
+  setInterval(()=>syncAutoMode(false),30000);
 
   freezeStatic(room);
   initVideo();
@@ -28,7 +32,11 @@ try{
   /* execuções reais: leitura inicial + releitura periódica do arquivo */
   loadExecutions().then(renderExecs);
   setInterval(()=>{ loadExecutions().then(renderExecs); },EXEC_REFRESH_MS);
-  addEventListener('visibilitychange',()=>{ if(!document.hidden) loadExecutions().then(renderExecs); });
+  addEventListener('visibilitychange',()=>{
+    if(document.hidden) return;
+    loadExecutions().then(renderExecs);
+    syncAutoMode(false);
+  });
 
   function onResize(){
     const a=innerWidth/innerHeight, key=orientFor(a).key;
@@ -60,8 +68,8 @@ try{
 
     updateCamera(dt);
 
-    const mt=state.night?1:0;
-    state.modeT=clamp(state.modeT+(mt-state.modeT)*Math.min(1,dt*2.6),0,1);
+    /* alcança o alvo do ciclo (contínuo no amanhecer/entardecer) */
+    state.modeT=clamp(state.modeT+(state.modeTarget-state.modeT)*Math.min(1,dt*2.6),0,1);
     applyMode();
 
     ledHue=(ledHue+dt*.02)%1;

@@ -25,27 +25,71 @@ function facePanelGeo(w,h,sag){
 }
 const FACE_SCR=facePanelGeo(.175,.105,.038), FACE_BEZ=facePanelGeo(.192,.122,.048);
 
+/* =====================================================================
+   ETIQUETAS
+   • nome em destaque + cargo legível, fontes grandes
+   • fundo quase opaco, contorno escuro + borda da equipe + aro claro
+     (legível sobre parede clara de dia e sobre fundo escuro de noite)
+   • rabinho apontando para o robô
+   • tamanho medido em PIXELS DE TELA: não encolhe ao afastar a câmera
+===================================================================== */
 function labelSprite(a,mini){
-  const W=mini?320:448,H=mini?96:160;
+  const W=mini?420:520, H=mini?120:196;
+  const team=EQUIPES[a.equipe].cor;
   const [c,x]=makeCanvas(W,H);
   const draw=()=>{
     x.clearRect(0,0,W,H);
-    x.shadowColor='rgba(0,0,0,.65)'; x.shadowBlur=14; x.shadowOffsetY=3;
-    rr(x,6,6,W-12,H-14,mini?22:26); x.fillStyle='rgba(6,9,15,.94)'; x.fill();
+    const pad=12, tail=mini?14:18, rad=mini?20:24;
+    const bx=pad, by=pad, bw=W-pad*2, bh=H-pad*2-tail;
+    /* sombra forte separa a etiqueta de qualquer fundo */
+    x.shadowColor='rgba(0,0,0,.85)'; x.shadowBlur=18; x.shadowOffsetY=4;
+    rr(x,bx,by,bw,bh,rad); x.fillStyle='rgba(5,8,14,.97)'; x.fill();
     x.shadowBlur=0; x.shadowOffsetY=0;
-    x.strokeStyle=hexA(EQUIPES[a.equipe].cor,.75); x.lineWidth=3; rr(x,6,6,W-12,H-14,mini?22:26); x.stroke();
-    x.fillStyle=EQUIPES[a.equipe].cor; rr(x,10,12,9,H-26,5); x.fill();
-    x.textAlign='left';
-    x.fillStyle='#f6f9ff'; x.font=(mini?'700 44px':'700 46px')+' "Space Grotesk", Arial';
-    fitText(x,a.nome,W-56); x.fillText(a.nome,32,mini?60:66);
-    if(!mini){ x.fillStyle='#c2cddf'; x.font='500 28px "Space Grotesk", Arial';
-      fitText(x,a.cargo,W-56); x.fillText(a.cargo,32,112); }
+    /* aro claro (noite) + contorno escuro (dia) + borda da equipe */
+    x.strokeStyle='rgba(255,255,255,.13)'; x.lineWidth=12; rr(x,bx,by,bw,bh,rad); x.stroke();
+    x.strokeStyle='rgba(0,0,0,.92)'; x.lineWidth=8; rr(x,bx,by,bw,bh,rad); x.stroke();
+    x.strokeStyle=team; x.lineWidth=4; rr(x,bx+3,by+3,bw-6,bh-6,rad-3); x.stroke();
+    x.fillStyle=team; rr(x,bx+11,by+13,10,bh-26,5); x.fill();
+    /* rabinho apontando para baixo, na direção do robô */
+    x.beginPath();
+    x.moveTo(W/2-17,by+bh-3); x.lineTo(W/2+17,by+bh-3); x.lineTo(W/2,by+bh+tail);
+    x.closePath();
+    x.fillStyle='rgba(5,8,14,.97)'; x.fill();
+    x.strokeStyle=team; x.lineWidth=3; x.stroke();
+    /* textos com contorno escuro */
+    x.textAlign='left'; x.lineJoin='round'; x.miterLimit=2;
+    const tx=bx+34;
+    x.font=(mini?'800 60px':'800 62px')+' "Space Grotesk", Arial';
+    fitText(x,a.nome,bw-58);
+    x.lineWidth=8; x.strokeStyle='rgba(0,0,0,.95)'; x.strokeText(a.nome,tx,mini?by+70:by+72);
+    x.fillStyle='#ffffff'; x.fillText(a.nome,tx,mini?by+70:by+72);
+    if(!mini){
+      x.font='600 38px "Space Grotesk", Arial';
+      fitText(x,a.cargo,bw-58);
+      x.lineWidth=6; x.strokeStyle='rgba(0,0,0,.95)'; x.strokeText(a.cargo,tx,by+130);
+      x.fillStyle='#dde5f3'; x.fillText(a.cargo,tx,by+130);
+    }
     tex.needsUpdate=true;
   };
   const tex=canvasTex(c); draw(); redrawFns.push(draw);
   const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:tex,transparent:true,depthTest:false,depthWrite:false}));
   sp.center.set(.5,0); sp.renderOrder=mini?60:61; sp.visible=false; sp.userData.aid=a.id;
-  sp.userData.px=mini?{w:98,h:98*H/W}:{w:142,h:142*H/W};
+  /* piso de legibilidade: nome ≈ 20 px, cargo ≈ 12,6 px na tela */
+  sp.userData.px=mini?{w:132,h:132*H/W}:{w:172,h:172*H/W};
+  return sp;
+}
+/* haste fina ligando a etiqueta deslocada ao ponto acima do robô */
+function stemSprite(a){
+  const [c,x]=makeCanvas(8,128);
+  const draw=()=>{
+    x.clearRect(0,0,8,128);
+    x.fillStyle='rgba(0,0,0,.8)'; x.fillRect(1,0,6,128);
+    x.fillStyle=EQUIPES[a.equipe].cor; x.fillRect(3,0,2,128);
+    tex.needsUpdate=true;
+  };
+  const tex=canvasTex(c); draw(); redrawFns.push(draw);
+  const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:tex,transparent:true,depthTest:false,depthWrite:false}));
+  sp.center.set(.5,0); sp.renderOrder=59; sp.visible=false; sp.userData.aid=a.id;
   return sp;
 }
 function makeBubble(){
@@ -162,15 +206,15 @@ function buildRobot(a){
     :{shL:-.1,shR:-.35,elL:-.15,elR:-.5};
   if(a.pose==='point'){ seatBase.shR=-2.15; seatBase.elR=-.25; seatBase.shL=-.12; }
 
-  const labelFull=labelSprite(a,false), labelMini=labelSprite(a,true);
+  const labelFull=labelSprite(a,false), labelMini=labelSprite(a,true), stem=stemSprite(a);
   const labelY=seated?1.66:1.90;
-  labelFull.position.y=labelY; labelMini.position.y=labelY;
-  root.add(labelFull,labelMini);
+  labelFull.position.y=labelY; labelMini.position.y=labelY; stem.position.y=labelY;
+  root.add(labelFull,labelMini,stem);
   const bubble=makeBubble(); bubble.sp.position.y=seated?1.58:1.80; root.add(bubble.sp);
   const ring=new THREE.Mesh(TOR(.32,.018,Math.PI*2,28),ringMat);
   ring.rotation.x=Math.PI/2; ring.position.y=.03; ring.visible=false; root.add(ring);
   root.traverse(o=>{ o.userData.aid=a.id; });
-  const r={a,root,hips,head,armL,armR,legL,legR,labelFull,labelMini,labelY,bubble,ring,visorMat,reactorMat,faceMat,
+  const r={a,root,hips,head,armL,armR,legL,legR,labelFull,labelMini,stem,labelY,bubble,ring,visorMat,reactorMat,faceMat,
     face:{c:fc,x:fx,tex:faceTex},eyeColor,
     eye:{blink:0,blinkT:rand(1.2,4.5),blinkPhase:0,lx:0,ly:0,tx:0,ty:0,sacT:rand(.4,2)},
     faceAcc:rand(0,.07),
@@ -180,7 +224,7 @@ function buildRobot(a){
     poseT:seated?0:1,mode:'home',
     path:null,pathIdx:0,walkPh:rand(0,Math.PI*2),group:null,
     phase:rand(0,Math.PI*2)};
-  const dyn=new Set([ring,labelFull,labelMini,bubble.sp]);
+  const dyn=new Set([ring,labelFull,labelMini,stem,bubble.sp]);
   root.traverse(o=>{ if(o.isMesh&&!dyn.has(o)){ o.updateMatrix(); o.matrixAutoUpdate=false; } });
   drawFace(r,0); robots.push(r);
 }
@@ -237,7 +281,6 @@ function sendTo(r,tx,tz,mode){
   if(!p) return false;
   r.path=p; r.pathIdx=0; r.mode=mode; return true;
 }
-/* volta para casa sem nunca "sentar no vazio" */
 function goHome(r){
   if(sendTo(r,r.home.x,r.home.z,'return')) return;
   r.root.position.set(r.home.x,r.root.position.y,r.home.z);
@@ -325,7 +368,7 @@ export function updateRobot(r,dt,t){
     const [sx,sz]=r.group.spot;
     r.root.rotation.y=angleLerp(r.root.rotation.y,Math.atan2(sx-r.root.position.x,sz-r.root.position.z),Math.min(1,dt*4));
   } else if(r.mode==='home'){
-    /* garantia: em casa, o robô converge exatamente para o assento da sua cadeira */
+    /* em casa, o robô converge exatamente para o assento da sua cadeira */
     const pos=r.root.position;
     const dx=r.home.x-pos.x, dz=r.home.z-pos.z;
     if(dx*dx+dz*dz>1e-5){ const k=Math.min(1,dt*6); pos.x+=dx*k; pos.z+=dz*k; }
@@ -391,38 +434,118 @@ export function updateRobot(r,dt,t){
   if(r.ring.visible){ const s=1+Math.sin(t*4)*.08; r.ring.scale.set(s,s,1); }
 }
 
-/* ===================== ETIQUETAS LEGÍVEIS ===================== */
-const _pv=new THREE.Vector3(); const placedRects=[];
+/* =====================================================================
+   LAYOUT DAS ETIQUETAS
+   • tamanho em pixels de tela (piso de legibilidade garantido)
+   • nunca sobrepõe outra etiqueta: empilha para cima com haste de ligação
+   • evita cabeças e, quando há espaço, as telas (telão / painel / TV)
+   • duas passadas: primeiro tenta sem tocar em telas; se não couber,
+     usa a versão compacta (ainda legível) em vez de esconder o agente
+===================================================================== */
+const _pv=new THREE.Vector3();
+const placed=[];      /* etiquetas + bolhas + cabeças: proibido sobrepor */
+const screenRects=[]; /* telas: evitar de preferência */
+/* espelham a geometria das telas da parede (sala.js) — só leitura */
+const SCREEN_ZONES=[
+  {t:'back', z:-7.80, x1:-9.45,x2:2.65, y1:1.10,y2:5.40},  /* telão */
+  {t:'back', z:-7.84, x1:5.30,x2:8.70, y1:0.95,y2:2.90},   /* painel de execuções */
+  {t:'left', x:-10.82, z1:-2.20,z2:2.90, y1:2.10,y2:5.00}  /* TV da DJC */
+];
 function overlaps(a,b){ return !(a.x+a.w+5<b.x||b.x+b.w+5<a.x||a.y+a.h+4<b.y||b.y+b.h+4<a.y); }
+function toScreen(x,y,z){
+  _pv.set(x,y,z).project(camera);
+  return {x:(_pv.x*.5+.5)*innerWidth, y:(-_pv.y*.5+.5)*innerHeight, z:_pv.z};
+}
+function zoneRect(zn){
+  let pts;
+  if(zn.t==='back'){
+    if(camera.position.z<=zn.z) return null;
+    pts=[[zn.x1,zn.y1,zn.z],[zn.x2,zn.y1,zn.z],[zn.x1,zn.y2,zn.z],[zn.x2,zn.y2,zn.z]];
+  } else {
+    if(camera.position.x<=zn.x) return null;
+    pts=[[zn.x,zn.y1,zn.z1],[zn.x,zn.y1,zn.z2],[zn.x,zn.y2,zn.z1],[zn.x,zn.y2,zn.z2]];
+  }
+  let minX=1e9,maxX=-1e9,minY=1e9,maxY=-1e9;
+  for(const p of pts){
+    const s=toScreen(p[0],p[1],p[2]);
+    if(s.z>1) return null;
+    if(s.x<minX)minX=s.x; if(s.x>maxX)maxX=s.x;
+    if(s.y<minY)minY=s.y; if(s.y>maxY)maxY=s.y;
+  }
+  if(maxX<0||minX>innerWidth||maxY<0||minY>innerHeight) return null;
+  return {x:minX,y:minY,w:maxX-minX,h:maxY-minY};
+}
+function placeLabel(r,sp,sx,sy,px2w,k,avoidScreens){
+  const w=sp.userData.px.w*k, h=sp.userData.px.h*k;
+  const step=h+8;
+  for(let lvl=0;lvl<5;lvl++){
+    const dy=lvl*step;
+    const rect={x:sx-w/2,y:sy-h-dy,w,h};
+    if(rect.y<70) break;                       /* não invade a barra do topo */
+    if(rect.x<-8||rect.x+w>innerWidth+8) continue;
+    if(placed.some(o=>overlaps(rect,o))) continue;
+    if(avoidScreens&&screenRects.some(o=>overlaps(rect,o))) continue;
+    sp.visible=true;
+    sp.position.y=r.labelY+dy*px2w;
+    sp.scale.set(w*px2w,h*px2w,1);
+    placed.push(rect);
+    if(dy>0){
+      r.stem.visible=true;
+      r.stem.position.y=r.labelY;
+      r.stem.scale.set(7*px2w,dy*px2w,1);
+    }
+    return true;
+  }
+  return false;
+}
 export function layoutLabels(){
   const px2w=(2*state.frustum)/(innerHeight*camera.zoom);
-  placedRects.length=0;
+  const k=clamp(innerHeight/900,1,1.35);   /* piso: nunca abaixo do legível */
+  placed.length=0; screenRects.length=0;
+
+  robots.forEach(r=>{ r.labelFull.visible=false; r.labelMini.visible=false; r.stem.visible=false; });
+  if(!state.labels) return;
+
+  SCREEN_ZONES.forEach(zn=>{ const r=zoneRect(zn); if(r) screenRects.push(r); });
+  /* cabeças ocupadas: a etiqueta não senta em cima de um rosto */
+  robots.forEach(r=>{
+    r.head.getWorldPosition(_pv);
+    const s=toScreen(_pv.x,_pv.y+.08,_pv.z);
+    if(s.z>1) return;
+    placed.push({x:s.x-22*k,y:s.y-26*k,w:44*k,h:52*k});
+  });
+  /* bolhas de fala têm prioridade absoluta */
+  robots.forEach(r=>{
+    if(!r.bubble.sp.visible) return;
+    r.root.getWorldPosition(_pv);
+    const s=toScreen(_pv.x,_pv.y+(r.home.seated?1.58:1.80),_pv.z);
+    if(s.z>1) return;
+    const pw=r.bubble.sp.userData.px, sc=r.bubble.scale;
+    const w=pw.w*k*sc, h=pw.h*k*sc;
+    r.bubble.sp.scale.set(pw.w*k*px2w*sc,pw.h*k*px2w*sc,1);
+    placed.push({x:s.x-w/2,y:s.y-h,w,h});
+  });
+
   const order=robots.slice().sort((a,b)=>{
     const pa=(a.a.lead?0:state.selected===a?1:state.hovered===a?2:a.bubble.sp.visible?3:4);
     const pb=(b.a.lead?0:state.selected===b?1:state.hovered===b?2:b.bubble.sp.visible?3:4);
     return pa-pb;
   });
-  order.forEach(r=>{
-    r.labelFull.visible=false; r.labelMini.visible=false;
-    if(!state.labels) return;
-    if(state.faceView===r&&camera.zoom>3) return;
-    r.root.getWorldPosition(_pv); _pv.y+=r.bubble.sp.visible?(r.home.seated?1.58:1.80):r.labelY;
-    _pv.project(camera);
-    const sx=(_pv.x*.5+.5)*innerWidth, sy=(-_pv.y*.5+.5)*innerHeight;
-    if(_pv.z>1||sx<-80||sx>innerWidth+80||sy<64||sy>innerHeight-14) return;
-    if(r.bubble.sp.visible){
-      const pw=r.bubble.sp.userData.px, s=r.bubble.scale;
-      placedRects.push({x:sx-pw.w*s/2,y:sy-pw.h*s,w:pw.w*s,h:pw.h*s}); return;
-    }
-    for(const sp of [r.labelFull,r.labelMini]){
-      const pw=sp.userData.px;
-      const rect={x:sx-pw.w/2,y:sy-pw.h,w:pw.w,h:pw.h};
-      if(r.a.lead||!placedRects.some(o=>overlaps(rect,o))){
-        sp.visible=true; sp.scale.set(pw.w*px2w,pw.h*px2w,1);
-        placedRects.push(rect); break;
-      }
-    }
-  });
-  robots.forEach(r=>{ if(r.bubble.sp.visible){ const pw=r.bubble.sp.userData.px,s=r.bubble.scale;
-    r.bubble.sp.scale.set(pw.w*px2w*s,pw.h*px2w*s,1); } });
+  const pending=[];
+  for(const r of order){
+    if(r.bubble.sp.visible) continue;
+    if(state.faceView===r&&camera.zoom>3) continue;
+    r.root.getWorldPosition(_pv);
+    const s=toScreen(_pv.x,_pv.y+r.labelY,_pv.z);
+    if(s.z>1||s.x<-90||s.x>innerWidth+90||s.y<64||s.y>innerHeight-14) continue;
+    if(placeLabel(r,r.labelFull,s.x,s.y,px2w,k,true)) continue;
+    if(placeLabel(r,r.labelMini,s.x,s.y,px2w,k,true)) continue;
+    pending.push({r,sx:s.x,sy:s.y});
+  }
+  /* sem espaço livre: compacta legível, permitindo ficar sobre uma tela
+     (melhor que esconder o agente) — nunca sobrepõe outra etiqueta */
+  for(const p of pending){
+    if(placeLabel(p.r,p.r.labelMini,p.sx,p.sy,px2w,k,false)) continue;
+    placeLabel(p.r,p.r.labelFull,p.sx,p.sy,px2w,k,false);
+  }
 }
