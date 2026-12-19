@@ -2,14 +2,32 @@
   "_leiame": "Fonte única da lista de Execuções. Editado pelo Bambino. A página lê este arquivo e deriva lista e contadores dele — nada é inventado. Campos aceitos por item: agente (string ou null), tarefa (string, obrigatório), estado (string), inicio (ISO 8601, epoch ms, ou null), progresso (número 0–100, opcional), fim (opcional). Omita ou use null no que não for conhecido: a interface não mostra horário nem percentual sem dado real. Estados reconhecidos: em andamento, na fila, concluída, falhou, pausada.",
   "execucoes": [
     {
-      "agente": "Qwen",
-      "tarefa": "TV da DJC com vídeos dos canais inscritos",
+      "agente": "Bambino",
+      "tarefa": "acompanhando posts de hoje Kayla + DJC (verificação 16:30 e conferência 21:00)",
+      "estado": "em andamento",
+      "inicio": "2026-12-19T11:47:00-03:00"
+    },
+    {
+      "agente": "Qwen + Gemini + DeepSeek + Kimi + ChatGPT",
+      "tarefa": "pesquisa DJC da tarde (utilidade pública, sábado)",
+      "estado": "na fila",
+      "inicio": "2026-12-19T15:30:00-03:00"
+    },
+    {
+      "agente": "Bambino",
+      "tarefa": "monetização Facebook: interesse registrado DJC + Kayla",
       "estado": "concluída",
       "inicio": null
     },
     {
-      "agente": null,
-      "tarefa": "radar de notebooks atualizado e publicado",
+      "agente": "Bambino",
+      "tarefa": "radar: gráfico dos 3 melhores + rotina a cada 2 dias",
+      "estado": "concluída",
+      "inicio": null
+    },
+    {
+      "agente": "Qwen",
+      "tarefa": "TV da DJC com vídeos dos canais inscritos",
       "estado": "concluída",
       "inicio": null
     }
