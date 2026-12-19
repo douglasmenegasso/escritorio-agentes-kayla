@@ -3,8 +3,8 @@
   "execucoes": [
     {
       "agente": "Qwen",
-      "tarefa": "corrigindo leitura de vídeos da TV da DJC",
-      "estado": "em andamento",
+      "tarefa": "TV da DJC com vídeos dos canais inscritos",
+      "estado": "concluída",
       "inicio": null
     },
     {
