@@ -25,8 +25,7 @@ export const EQUIPES = {
 
 /* =====================================================================
    AGENTES — identidade visual e posto de trabalho.
-   Sem tarefa/estado/percentual aqui: o que cada um está fazendo vem
-   exclusivamente de execucoes.json.
+   O que cada um está fazendo vem exclusivamente de execucoes.json.
 ===================================================================== */
 export const AGENTES = [
   { id:'bambino', nome:'Bambino', lead:true, cargo:'J.A.R.V.I.S. · Diretor de Operações', equipe:'kayla', cor:0xd0343f, reator:0xff2a1a, visor:0xffb27a, pose:'desk', pos:[-7.0,-5.15], rot:Math.PI },
@@ -72,39 +71,49 @@ export const STATION_COUNT=WORKSTATIONS.reduce((s,w)=>s+(w.seats||1),0);
 
 /* =====================================================================
    EXECUÇÕES REAIS — arquivo na raiz, editado pelo Bambino.
-   A página só lê; nunca cria, nunca avança progresso sozinha.
 ===================================================================== */
 export const EXEC_SOURCE='execucoes.json';
 export const EXEC_REFRESH_MS=20000;
 
 /* =====================================================================
-   ★ CANAIS DA TV DA DJC — exatamente as inscrições do Douglas.
-   nome + handle são a fonte da verdade. NENHUM ID foi inventado.
-   channelId null -> resolvido em runtime pelo próprio YouTube e
-   validado pelo feed oficial de uploads antes de tocar.
+   ★ OS 16 CANAIS INSCRITOS DO DOUGLAS — IDs conferidos por ele mesmo
+   (página do canal pelo handle + youtube.com/channel/UC… abrindo no
+   canal certo). NENHUM channelId nulo, NENHUMA resolução de handle em
+   runtime, NENHUM canal fora desta lista.
+   ---------------------------------------------------------------------
+   Reprodução, por canal, nesta ordem:
+     1. RSS oficial feeds/videos.xml?channel_id=UC… via proxies CORS
+        (allorigins → corsproxy.io → rss2json → codetabs), em paralelo,
+        parseando yt:videoId + título → toca um dos MAIS RECENTES.
+     2. Se o RSS falhar em todos: playlist de uploads UU… (channelId
+        com UC→UU) direto no embed — não precisa de proxy.
+     3. Se o canal não tocar, passa automaticamente ao próximo da lista.
+   ---------------------------------------------------------------------
+   Não altere os IDs: cada UC abaixo tem exatamente 24 caracteres.
 ===================================================================== */
 export const TECH_CHANNELS=[
-  { nome:'Reset',               handle:'@Reset-hub',         channelId:null }, // 1  Reset
-  { nome:'TecMundo',            handle:'@tecmundo',          channelId:null }, // 2  TecMundo
-  { nome:'Loop Infinito',       handle:'@oloopinfinito',     channelId:null }, // 3  Loop Infinito
-  { nome:'Lock Gamer Hardware', handle:'@LockGamer_',        channelId:null }, // 4  Lock Gamer Hardware
-  { nome:'MW Informática',      handle:'@MWinformática',     channelId:null }, // 5  MW Informática (handle com acento — conferir)
-  { nome:'Diolinux',            handle:'@Diolinux',          channelId:'UCEf5U1dB5a2e2S-XUlnhxSA' }, // 6  Diolinux ✔ conferido
-  { nome:'BPV',                 handle:'@BPV',               channelId:null }, // 7  BPV
-  { nome:'Canaltech',           handle:'@canaltech',         channelId:null }, // 8  Canaltech
-  { nome:'Nuno Agonia',         handle:'@nunoagonia',        channelId:null }, // 9  Nuno Agonia
-  { nome:'Bóson Treinamentos',  handle:'@bosontreinamentos', channelId:'UCzOGJclZQvPVgYZIwERsf5g' }, // 10 Bóson Treinamentos ✔ conferido
-  { nome:'Breno Masi',          handle:'@MacMasi',           channelId:null }, // 11 Breno Masi
-  { nome:'macOS & iOS',         handle:'@macOSeiOS',         channelId:null }, // 12 macOS & iOS
-  { nome:'Coisa de Nerd',       handle:'@coisadenerd',       channelId:null }, // 13 Coisa de Nerd
-  { nome:'Tech Alerta',         handle:'@TechAlerta',        channelId:null }, // 14 Tech Alerta
-  { nome:'Luan Pires',          handle:'@luan',              channelId:null }, // 15 Luan Pires
-  { nome:'Gabriel Pato',        handle:'@GabrielPato',       channelId:null }  // 16 Gabriel Pato
+  { nome:'Reset',               handle:'@Reset-hub',         channelId:'UCAJVTC8JP4VQirlyqM8yPzw' }, // 1
+  { nome:'TecMundo',            handle:'@tecmundo',          channelId:'UCdmGjywrxeOPfC7vDllmSgQ' }, // 2
+  { nome:'Loop Infinito',       handle:'@oloopinfinito',     channelId:'UCCbD39MVnMsTLGxsHLnOKlg' }, // 3
+  { nome:'Lock Gamer Hardware', handle:'@LockGamer_',        channelId:'UCzJTDiINSmjKQtGgPCwqItg' }, // 4
+  { nome:'MW Informática',      handle:'@mwinformatica',     channelId:'UCbK5Us4E-HsXw6fQ1PYUuog' }, // 5
+  { nome:'Diolinux',            handle:'@Diolinux',          channelId:'UCEf5U1dB5a2e2S-XUlnhxSA' }, // 6
+  { nome:'BPV',                 handle:'@BPV',               channelId:'UCddVa_i8yri-wNyomMMUiXg' }, // 7
+  { nome:'Canaltech',           handle:'@canaltech',         channelId:'UC_bXJnsgwOqEPA_-6N6faKw' }, // 8
+  { nome:'Nuno Agonia',         handle:'@nunoagonia',        channelId:'UCUDCUqwwlV7NwLBWo3oFMwA' }, // 9
+  { nome:'Bóson Treinamentos',  handle:'@bosontreinamentos', channelId:'UCzOGJclZQvPVgYZIwERsf5g' }, // 10
+  { nome:'Breno Masi',          handle:'@MacMasi',           channelId:'UC-9rcQnfJinZcrohexfxblA' }, // 11
+  { nome:'macOS & iOS',         handle:'@macOSeiOS',         channelId:'UC9u_YTz8gtvrgjxfQ6wHteg' }, // 12
+  { nome:'Coisa de Nerd',       handle:'@coisadenerd',       channelId:'UCuxfOdbKQy0tgGXcm9sjHiw' }, // 13
+  { nome:'Tech Alerta',         handle:'@TechAlerta',        channelId:'UCI5jRw1AYf8ju7UWoCNa3cw' }, // 14
+  { nome:'Luan Pires',          handle:'@luan',              channelId:'UC7-GQTIi-YFsarivmHHa2QQ' }, // 15
+  { nome:'Gabriel Pato',        handle:'@GabrielPato',       channelId:'UC70YG2WHVxlOJRng4v-CIFQ' }  // 16
 ];
+
+/* quantos dos vídeos mais recentes entram no sorteio quando o RSS responde */
 export const RECENT_POOL=6;
 
-/* manchetes genéricas de tecnologia usadas só na vinheta da TV quando
-   não há vídeo no ar — não são tarefas nem execuções */
+/* manchetes da vinheta da TV enquanto sintoniza / sem sinal */
 export const TECH_NEWS=[
   'IA generativa acelera pipelines de desenvolvimento',
   'Novos modelos multimodais chegam aos navegadores',

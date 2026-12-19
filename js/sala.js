@@ -4,7 +4,7 @@ import {
   screenMat, glowMat, neonMat
 } from './core.js';
 import { M, floorTex } from './materiais.js';
-import { makeCanvas, rr, fitText, clamp, smoothPath, rand, redrawFns, TAU, hhmmss, ddmmyyyy } from './utils.js';
+import { makeCanvas, rr, fitText, clamp, smoothPath, rand, pick, redrawFns, TAU, hhmmss, ddmmyyyy } from './utils.js';
 import { PAINEL_KAYLA, AGENTES, STATION_COUNT, TECH_CHANNELS, RECENT_POOL, TECH_NEWS } from './config.js';
 import { TEX, execOrder, execCounts, execStore, execColor, execLabel, EXEC_STATUS } from './telas.js';
 
@@ -63,8 +63,7 @@ for(let i=0;i<6;i++){
 }
 
 /* =====================================================================
-   TELÃO 12 × 4,2 m — CENTRAL DE OPERAÇÕES
-   Bloco A leitura datada · Bloco B gráfico · Bloco C execuções REAIS.
+   TELÃO 12 × 4,2 m — CENTRAL DE OPERAÇÕES (sem vídeo)
 ===================================================================== */
 const [panelC,panelX]=makeCanvas(1280,448); const panelTex=canvasTex(panelC);
 const TW=12, TH=4.2, TX=-3.4, TY=3.25;
@@ -155,7 +154,7 @@ export function drawPanel(t=0){
   x.textAlign='center'; x.fillText(xl[1],PX+PW/2,PY+PH+26);
   x.textAlign='right'; x.fillText(xl[2],PX+PW,PY+PH+26); x.textAlign='left';
 
-  /* ---- bloco C: execuções REAIS de execucoes.json ---- */
+  /* ---- bloco C: execuções REAIS ---- */
   const CX=830, CW=W-CX-26;
   x.fillStyle='rgba(79,216,255,.07)'; rr(x,CX,106,CW,318,12); x.fill();
   x.strokeStyle='rgba(79,216,255,.35)'; x.lineWidth=2; rr(x,CX,106,CW,318,12); x.stroke();
@@ -290,8 +289,8 @@ artFrame(.85,1.1,5.3,3.4,(x,w,h)=>{ x.fillStyle='#141a26'; x.fillRect(0,0,w,h);
   x.strokeStyle='rgba(245,185,66,.5)'; x.lineWidth=4; x.strokeRect(14,14,w-28,h-28); });
 
 /* =====================================================================
-   TV DA DJC — 5,00 × 2,8125 m (16:9), entre o relógio e os quadros.
-   Vinheta só enquanto sintoniza / sem sinal.
+   TV DA DJC — 5,00 × 2,8125 m, entre o relógio e os quadros.
+   A vinheta aparece só enquanto sintoniza / sem sinal.
 ===================================================================== */
 const TV={ w:5.0, h:2.8125, x:-ROOM_W/2+.1, y:3.55, z:0.35 };
 const [tvC,tvX]=makeCanvas(640,360); const tvTex=canvasTex(tvC);
@@ -364,93 +363,70 @@ export function drawTV(t){
 }
 
 /* =====================================================================
-   VÍDEO NA TV DA DJC — SOMENTE os 16 canais de js/config.js.
+   VÍDEO NA TV DA DJC — SOMENTE os 16 canais de TECH_CHANNELS.
+   ---------------------------------------------------------------------
+   Por canal, nesta ordem:
+     1. RSS oficial feeds/videos.xml?channel_id=UC… — os 4 proxies são
+        disparados EM PARALELO; o primeiro que devolver XML/JSON válido
+        vence. Parseia yt:videoId + título → toca um dos MAIS RECENTES.
+     2. RSS fora do ar (503 etc.) em todos → playlist de uploads UU…
+        derivada do channelId, direto no embed. Não precisa de proxy.
+     3. Se o canal não chegar a tocar, avança sozinho para o próximo
+        da lista, até um tocar. Nunca sai dos 16.
+   PROJEÇÃO: afim 2D sobre a TV (câmera ortográfica) — SEM CSS3D.
 ===================================================================== */
 export const videoState={
-  on:true, ready:false, muted:true, busy:false, live:false,
+  on:true, ready:false, muted:true, busy:false, live:false, confirmed:false,
   channelName:'', handle:'', videoId:'', title:'', published:'',
   url:'', status:'sintonizando…', warn:'', onUpdate:null
 };
 const FRAME_W=1280, FRAME_H=720;
 let layer=null, frameEl=null, iframe=null;
-let lastSig='', lastHandle='', token=0, revealT=0, hardT=0, loadT=0;
+let lastSig='', lastHandle='', token=0;
+let revealT=0, hardT=0, loadT=0, stallT=0;
+let queue=[], qi=0;
 const _tl=new THREE.Vector3(), _tr=new THREE.Vector3(), _bl=new THREE.Vector3(), _cam=new THREE.Vector3();
-const CH_CACHE='jvch3_', FEED_CACHE='jvfd3_', FEED_TTL=30*60*1000;
+const FEED_CACHE='jvfd6_', FEED_TTL=20*60*1000;
+const rssDead=new Set();
 
 function notify(){ if(typeof videoState.onUpdate==='function') videoState.onUpdate(); }
-function norm(s){
-  return (s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'')
-    .replace(/[^a-z0-9]+/g,' ').trim();
-}
-const ALLOWED=TECH_CHANNELS.map(c=>norm(c.nome));
-function sharesToken(a,b){ return a.split(' ').filter(w=>w.length>=4).some(w=>b.includes(w)); }
-function nameMatches(expected,found){
-  const a=norm(expected), b=norm(found);
-  if(!a||!b) return false;
-  return a===b||a.includes(b)||b.includes(a)||sharesToken(a,b);
-}
-function isAllowedName(name){
-  const n=norm(name);
-  if(!n) return false;
-  return ALLOWED.some(a=>a===n||a.includes(n)||n.includes(a)||sharesToken(a,n));
-}
 function lsGet(k){ try{ return localStorage.getItem(k); }catch(_){ return null; } }
 function lsSet(k,v){ try{ localStorage.setItem(k,v); }catch(_){} }
-function purgeOldCaches(){
-  try{
-    const kill=[];
-    for(let i=0;i<localStorage.length;i++){
-      const k=localStorage.key(i);
-      if(!k) continue;
-      if(/^jv(ch|fd)\d+_/.test(k)&&!k.startsWith(CH_CACHE)&&!k.startsWith(FEED_CACHE)) kill.push(k);
-    }
-    kill.forEach(k=>localStorage.removeItem(k));
-  }catch(_){}
-}
-const READERS=[
+
+/* ---- cadeia de proxies CORS, disparada em paralelo ---- */
+const PROXIES=[
   u=>'https://api.allorigins.win/raw?url='+encodeURIComponent(u),
-  u=>'https://r.jina.ai/'+u
+  u=>'https://corsproxy.io/?url='+encodeURIComponent(u),
+  u=>'https://api.rss2json.com/v1/api.json?rss_url='+encodeURIComponent(u),
+  u=>'https://api.codetabs.com/v1/proxy?quest='+encodeURIComponent(u)
 ];
 async function fetchText(url,ms){
   const ctl=new AbortController();
-  const timer=setTimeout(()=>ctl.abort(),ms||9000);
+  const timer=setTimeout(()=>ctl.abort(),ms);
   try{
     const r=await fetch(url,{signal:ctl.signal,cache:'no-store'});
     if(!r.ok) throw new Error('http '+r.status);
     return await r.text();
   } finally { clearTimeout(timer); }
 }
-async function readThrough(url,ms){
-  for(const make of READERS){
-    try{ const t=await fetchText(make(url),ms); if(t&&t.length>200) return t; }catch(_){}
-  }
-  return null;
-}
-function candidateIds(txt){
-  const pri=[];
-  const canon=/<link[^>]*rel=["']canonical["'][^>]*href=["']https:\/\/www\.youtube\.com\/channel\/(UC[0-9A-Za-z_-]{22})["']/i.exec(txt);
-  if(canon) pri.push(canon[1]);
-  const og=/<meta[^>]*property=["']og:url["'][^>]*content=["']https:\/\/www\.youtube\.com\/channel\/(UC[0-9A-Za-z_-]{22})["']/i.exec(txt);
-  if(og) pri.push(og[1]);
-  const ip=/<meta[^>]*itemprop=["'](?:channelId|identifier)["'][^>]*content=["'](UC[0-9A-Za-z_-]{22})["']/i.exec(txt);
-  if(ip) pri.push(ip[1]);
-  const counts=new Map(); let m;
-  const re=/(UC[0-9A-Za-z_-]{22})/g;
-  while((m=re.exec(txt))) counts.set(m[1],(counts.get(m[1])||0)+1);
-  const freq=[...counts.entries()].sort((a,b)=>b[1]-a[1]).map(e=>e[0]);
-  const out=[];
-  [...pri,...freq].forEach(id=>{ if(!out.includes(id)) out.push(id); });
-  return out.slice(0,4);
-}
-function feedTitle(txt){
-  const m=/<title>([^<]*)<\/title>/i.exec(txt);
-  if(m) return m[1].trim();
-  const j=/^Title:\s*(.+)$/m.exec(txt);
-  return j?j[1].trim():'';
-}
+/* parseia o XML oficial do YouTube OU o JSON do rss2json */
 function parseFeed(txt){
   const out=[];
-  const entries=txt.match(/<entry>[\s\S]*?<\/entry>/g);
+  const s=(txt||'').trim();
+  if(s.startsWith('{')){
+    try{
+      const j=JSON.parse(s);
+      if(j&&Array.isArray(j.items)){
+        j.items.forEach(it=>{
+          const link=it.guid||it.link||'';
+          const m=/[?&]v=([0-9A-Za-z_-]{11})/.exec(link)||/\/([0-9A-Za-z_-]{11})$/.exec(link);
+          if(m) out.push({id:m[1],title:(it.title||'').trim(),published:it.pubDate||''});
+        });
+      }
+    }catch(_){}
+    return out;
+  }
+  const entries=s.match(/<entry>[\s\S]*?<\/entry>/g);
   if(entries){
     entries.forEach(e=>{
       const id=(/<yt:videoId>([^<]+)<\/yt:videoId>/.exec(e)||[])[1];
@@ -460,83 +436,85 @@ function parseFeed(txt){
     });
   }
   if(!out.length){
-    const ids=txt.match(/watch\?v=([0-9A-Za-z_-]{11})/g)||[];
+    const ids=s.match(/watch\?v=([0-9A-Za-z_-]{11})/g)||[];
     const seen=new Set();
-    ids.forEach(s=>{ const id=s.slice(-11); if(!seen.has(id)){ seen.add(id); out.push({id,title:'',published:''}); } });
+    ids.forEach(v=>{ const id=v.slice(-11); if(!seen.has(id)){ seen.add(id); out.push({id,title:'',published:''}); } });
   }
   return out;
 }
-async function readFeed(id,ch){
-  const key=FEED_CACHE+id;
+function raceProxies(feedUrl,ms){
+  return new Promise(resolve=>{
+    let done=false, pending=PROXIES.length;
+    const finish=v=>{ if(done) return; done=true; clearTimeout(guard); resolve(v); };
+    const guard=setTimeout(()=>finish(null),ms);
+    PROXIES.forEach(make=>{
+      fetchText(make(feedUrl),ms).then(txt=>{
+        const list=parseFeed(txt);
+        if(list.length) finish(list);
+        else if(--pending===0) finish(null);
+      }).catch(()=>{ if(--pending===0) finish(null); });
+    });
+  });
+}
+async function recentUploads(ch){
+  const key=FEED_CACHE+ch.channelId;
   const raw=lsGet(key);
   if(raw){
     try{
       const o=JSON.parse(raw);
-      if(o&&o.name&&o.t&&(Date.now()-o.t)<FEED_TTL&&Array.isArray(o.list)&&o.list.length
-         &&nameMatches(ch.nome,o.name)&&isAllowedName(o.name))
-        return { name:o.name, list:o.list };
+      if(o&&o.t&&(Date.now()-o.t)<FEED_TTL&&Array.isArray(o.list)&&o.list.length) return o.list;
     }catch(_){}
   }
-  const txt=await readThrough('https://www.youtube.com/feeds/videos.xml?channel_id='+id,9000);
-  if(!txt) return null;
-  const name=feedTitle(txt);
-  if(!nameMatches(ch.nome,name)||!isAllowedName(name)) return null;
-  const list=parseFeed(txt);
-  if(!list.length) return null;
-  lsSet(key,JSON.stringify({t:Date.now(),name,list}));
-  return { name, list };
-}
-async function recentUploads(ch){
-  if(ch.channelId){
-    const ok=await readFeed(ch.channelId,ch);
-    if(ok) return ok;
-  }
-  const raw=lsGet(CH_CACHE+ch.handle);
-  if(raw){
-    try{
-      const o=JSON.parse(raw);
-      if(o&&o.id&&o.name&&nameMatches(ch.nome,o.name)&&isAllowedName(o.name)){
-        const ok=await readFeed(o.id,ch);
-        if(ok) return ok;
-      }
-    }catch(_){}
-  }
-  const txt=await readThrough('https://www.youtube.com/'+encodeURIComponent(ch.handle),9000);
-  if(!txt) return null;
-  for(const id of candidateIds(txt)){
-    const ok=await readFeed(id,ch);
-    if(ok){ lsSet(CH_CACHE+ch.handle,JSON.stringify({id,name:ok.name})); return ok; }
-  }
+  if(rssDead.has(ch.channelId)) return null;
+  const feed='https://www.youtube.com/feeds/videos.xml?channel_id='+ch.channelId;
+  const list=await raceProxies(feed,7000);
+  if(list&&list.length){ lsSet(key,JSON.stringify({t:Date.now(),list})); return list; }
+  rssDead.add(ch.channelId);   /* não insiste nesta sessão; UU resolve */
   return null;
 }
-function embedUrl(id){
-  const q=['autoplay=1','mute=1','controls=1','rel=0','modestbranding=1','playsinline=1',
-           'enablejsapi=1','loop=1','playlist='+id];
+function baseQuery(){
+  const q=['autoplay=1','mute=1','controls=1','rel=0','modestbranding=1','playsinline=1','enablejsapi=1'];
   if(location.protocol==='http:'||location.protocol==='https:')
     q.push('origin='+encodeURIComponent(location.origin));
-  return 'https://www.youtube.com/embed/'+id+'?'+q.join('&');
+  return q;
+}
+function videoEmbed(id){
+  return 'https://www.youtube.com/embed/'+id+'?'+baseQuery().concat(['loop=1','playlist='+id]).join('&');
+}
+function uploadsEmbed(ch){
+  const uu='UU'+ch.channelId.slice(2);   /* UC… → UU… (uploads do canal) */
+  return 'https://www.youtube.com/embed/videoseries?list='+uu+'&'+baseQuery().concat(['loop=1']).join('&');
 }
 function channelOrder(){
-  const pool=TECH_CHANNELS.filter(c=>c.handle!==lastHandle);
-  const arr=(pool.length?pool:TECH_CHANNELS).slice();
+  const arr=TECH_CHANNELS.slice();
   for(let i=arr.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); const t=arr[i]; arr[i]=arr[j]; arr[j]=t; }
+  /* não repete o canal anterior na primeira posição, mas ele segue na fila */
+  if(arr.length>1&&arr[0].handle===lastHandle){ const t=arr[0]; arr[0]=arr[arr.length-1]; arr[arr.length-1]=t; }
   return arr;
 }
-function clearReveal(){ clearTimeout(revealT); clearTimeout(hardT); clearTimeout(loadT); }
+function clearTimers(){ clearTimeout(revealT); clearTimeout(hardT); clearTimeout(loadT); clearTimeout(stallT); }
 function markLive(){
   if(!videoState.url||videoState.live) return;
   videoState.live=true;
   if(frameEl) frameEl.classList.add('live');
   videoState.status='no ar · '+videoState.channelName;
-  notify(); drawTV(0);
-  lastSig='';
+  notify(); drawTV(0); lastSig='';
 }
 function armReveal(){
-  clearReveal();
+  clearTimeout(revealT); clearTimeout(hardT); clearTimeout(loadT);
   videoState.live=false;
   if(frameEl) frameEl.classList.remove('live');
-  revealT=setTimeout(markLive,4500);
+  revealT=setTimeout(markLive,4500);    /* vinheta nunca fica presa */
   hardT=setTimeout(markLive,11000);
+}
+/* se o canal não confirmar reprodução, vai para o próximo da lista */
+function armStall(my){
+  clearTimeout(stallT);
+  stallT=setTimeout(()=>{
+    if(my!==token||videoState.confirmed) return;
+    qi++;
+    playCurrent(my);
+  },16000);
 }
 function ytCommand(func,args){
   if(!iframe||!iframe.contentWindow) return;
@@ -548,48 +526,65 @@ addEventListener('message',ev=>{
   if(typeof d==='string'){ try{ d=JSON.parse(d); }catch(_){ return; } }
   if(!d||typeof d!=='object') return;
   const st=d.info&&typeof d.info.playerState==='number'?d.info.playerState:null;
-  if(st===1||d.event==='onReady') markLive();
+  if(st===1){ videoState.confirmed=true; clearTimeout(stallT); markLive(); }
+  else if(d.event==='onReady') markLive();
 });
+
+async function playCurrent(my){
+  if(my!==token) return;
+  if(qi>=queue.length){
+    videoState.url=''; videoState.videoId=''; videoState.busy=false;
+    videoState.status='sem sinal · nenhum canal da lista tocou';
+    videoState.warn='tente 🔀 Trocar vídeo';
+    if(frameEl) frameEl.classList.remove('live');
+    videoState.live=false;
+    notify(); drawTV(0);
+    return;
+  }
+  const ch=queue[qi];
+  videoState.confirmed=false;
+  videoState.channelName=ch.nome; videoState.handle=ch.handle;
+  videoState.videoId=''; videoState.title=''; videoState.published=''; videoState.warn='';
+  videoState.status='sintonizando '+ch.nome+'…';
+  notify(); drawTV(0);
+
+  /* 1. RSS oficial → vídeo mais recente */
+  let list=null;
+  try{ list=await recentUploads(ch); }catch(_){ list=null; }
+  if(my!==token) return;
+
+  if(list&&list.length){
+    const v=pick(list.slice(0,Math.max(1,RECENT_POOL)));
+    videoState.videoId=v.id; videoState.title=v.title; videoState.published=v.published;
+    videoState.url=videoEmbed(v.id);
+    videoState.status='carregando · '+ch.nome;
+  } else {
+    /* 2. fallback UU — sem proxy, sempre disponível para os 16 */
+    videoState.url=uploadsEmbed(ch);
+    videoState.warn='RSS indisponível · playlist de uploads';
+    videoState.status='carregando uploads · '+ch.nome;
+  }
+  iframe.src=videoState.url;
+  armReveal(); armStall(my);
+  lastHandle=ch.handle;
+  videoState.busy=false;
+  notify(); drawTV(0);
+}
 async function tune(){
   const my=++token;
-  clearReveal();
-  videoState.busy=true; videoState.live=false; videoState.warn='';
+  clearTimers();
+  queue=channelOrder(); qi=0;
+  videoState.busy=true; videoState.live=false; videoState.confirmed=false; videoState.warn='';
   videoState.title=''; videoState.published=''; videoState.videoId=''; videoState.url='';
   videoState.status='sintonizando…';
   if(frameEl) frameEl.classList.remove('live');
   if(iframe) iframe.src='about:blank';
   notify(); drawTV(0);
-
-  for(const ch of channelOrder().slice(0,4)){
-    if(my!==token) return;
-    videoState.channelName=ch.nome; videoState.handle=ch.handle;
-    videoState.status='sintonizando '+ch.nome+'…'; notify(); drawTV(0);
-    let ok=null;
-    try{ ok=await recentUploads(ch); }catch(_){ ok=null; }
-    if(my!==token) return;
-    if(ok&&ok.list.length){
-      const pool=ok.list.slice(0,Math.max(1,RECENT_POOL));
-      const v=pool[Math.floor(Math.random()*pool.length)];
-      videoState.videoId=v.id; videoState.title=v.title; videoState.published=v.published;
-      videoState.channelName=ok.name||ch.nome;
-      videoState.url=embedUrl(v.id);
-      videoState.status='carregando · '+videoState.channelName;
-      iframe.src=videoState.url;
-      armReveal();
-      lastHandle=ch.handle;
-      videoState.busy=false; notify(); drawTV(0);
-      return;
-    }
-  }
-  if(my!==token) return;
-  videoState.url=''; videoState.videoId='';
-  videoState.status='sem sinal · vinheta no ar';
-  videoState.warn='não foi possível ler os uploads dos seus canais agora';
-  videoState.busy=false; notify(); drawTV(0);
+  await playCurrent(my);
 }
+
 export function initVideo(){
   if(layer) return;
-  purgeOldCaches();
   layer=document.createElement('div');
   layer.id='videoLayer';
   layer.style.display='none';
@@ -626,8 +621,7 @@ export function toggleVideoSound(){
 export function setVideoOn(on){
   videoState.on=on;
   if(!on) ytCommand('pauseVideo'); else ytCommand('playVideo');
-  lastSig='';
-  notify();
+  lastSig=''; notify();
 }
 export function resizeVideo(){ lastSig=''; }
 export function openVideoExternal(){
@@ -638,6 +632,8 @@ export function openVideoExternal(){
       : 'https://www.youtube.com/';
   window.open(u,'_blank','noopener');
 }
+/* projeção afim exata: com câmera ortográfica o retângulo da TV vira um
+   paralelogramo na tela, então uma matriz 2D casa os quatro cantos. */
 export function updateVideo(){
   if(!layer) return;
   const show=videoState.on&&!!videoState.url&&!document.hidden;
