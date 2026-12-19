@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#0f131b">
+<title>J.A.R.V.I.S. Office — Central de Operações</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 2 28 9v14L16 30 4 23V9z' fill='%23f5b942'/%3E%3Ctext x='16' y='21' font-size='14' font-family='Arial' font-weight='bold' text-anchor='middle' fill='%230f131b'%3EJ%3C/text%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Unbounded:wght@600;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/estilo.css">
+</head>
+<body>
+<div id="app"></div>
+<div id="vignette"></div>
+
+<header id="topbar">
+  <div class="brand">
+    <svg width="34" height="34" viewBox="0 0 32 32"><path d="M16 2 28 9v14L16 30 4 23V9z" fill="none" stroke="#f5b942" stroke-width="2"/><path d="M16 7 24 11.5v9L16 25l-8-4.5v-9z" fill="rgba(245,185,66,.2)"/><text x="16" y="20.5" font-size="11" font-family="Unbounded,Arial" font-weight="800" text-anchor="middle" fill="#ffd47e">J</text></svg>
+    <div>
+      <h1>J.A.R.V.I.S. OFFICE</h1>
+      <p>Central de Operações · Kayla · DJC · Conselho</p>
+    </div>
+  </div>
+  <div class="spacer"></div>
+  <span class="chip" id="clockChip"><span class="live"></span><span class="date-part" id="clockDate">--/--/----</span><span class="sep">·</span><span id="clockTime">--:--:--</span></span>
+  <button class="iconbtn" id="btnMode" title="Alternar dia/noite (N)"><span id="modeIcon">🌙</span><span id="modeLabel">Noite</span></button>
+  <span class="chip" id="fpsChip"><b class="fps-ok">60</b>&nbsp;fps</span>
+  <button class="iconbtn" id="btnPanel" aria-expanded="true" title="Recolher / abrir controles (C)">⚙ Controles</button>
+</header>
+
+<aside id="panel">
+  <header><span class="pulse"></span><h2>CONTROLE DA SALA</h2><button class="mini-btn" id="btnCollapse" title="Recolher painel">Recolher ⟩</button></header>
+  <div id="panelScroll">
+    <div class="sec">
+      <div class="sec-title">Ambiente</div>
+      <div class="sec-sub" id="roomInfo">— estações · — monitores</div>
+      <div class="seg">
+        <button id="segDia">☀ Dia</button>
+        <button id="segNoite" class="active">🌙 Noite</button>
+      </div>
+      <div class="row"><label>Qualidade gráfica</label>
+        <select id="selQuality"><option value="alta">Alta</option><option value="media">Média</option><option value="baixa">Baixa</option></select>
+      </div>
+      <div class="row"><label>Sombras reais</label><label class="tgl"><input type="checkbox" id="tglShadows" checked><span></span></label></div>
+      <div class="row"><label>Reflexo do piso</label><label class="tgl"><input type="checkbox" id="tglRefl" checked><span></span></label></div>
+    </div>
+    <div class="sec">
+      <div class="sec-title">Câmera</div>
+      <div class="row"><label>Zoom <small style="color:var(--muted)">(5× = rosto)</small></label><span class="val" id="valZoom">1.00×</span></div>
+      <input type="range" id="rngZoom" min="0.5" max="5" step="0.01" value="1">
+      <div class="row"><label>Órbita automática</label><label class="tgl"><input type="checkbox" id="tglOrbit" checked><span></span></label></div>
+      <div class="row"><label>Velocidade da órbita</label><span class="val" id="valOrbit">0.45</span></div>
+      <input type="range" id="rngOrbitSpeed" min="0.1" max="2" step="0.05" value="0.45">
+      <button class="btn" id="btnReset">⟲ &nbsp;Enquadrar sala inteira&nbsp; <small style="opacity:.6">(R)</small></button>
+    </div>
+    <div class="sec">
+      <div class="sec-title">Luz &amp; Vida</div>
+      <div class="row"><label>Neon / LEDs / visores</label><span class="val" id="valNeon">100%</span></div>
+      <input type="range" id="rngNeon" min="0" max="2" step="0.05" value="1">
+      <div class="row"><label>Brilho das telas</label><span class="val" id="valScreens">100%</span></div>
+      <input type="range" id="rngScreens" min="0.5" max="1.5" step="0.05" value="1">
+      <div class="row"><label>Ritmo dos agentes</label><span class="val" id="valSpeed">100%</span></div>
+      <input type="range" id="rngSpeed" min="0" max="2" step="0.05" value="1">
+      <div class="row"><label>Etiquetas nome | cargo</label><label class="tgl"><input type="checkbox" id="tglLabels" checked><span></span></label></div>
+      <div class="btn2">
+        <button class="btn" id="btnRandom">🎲 Sortear luzes</button>
+        <button class="btn btn-primary" id="btnExport">⬇ Exportar PNG</button>
+      </div>
+    </div>
+    <div class="sec">
+      <div class="sec-title">Agentes · <span id="agentCount">17</span> online</div>
+      <div class="sec-sub">Clique para focar · depois “Ver o rosto”</div>
+      <ul id="roster"></ul>
+    </div>
+  </div>
+</aside>
+
+<div id="card">
+  <div class="head">
+    <div><div id="cardName">—</div><div id="cardRole">—</div></div>
+    <span id="cardTeam">—</span>
+    <button id="btnCardClose" title="Fechar">✕</button>
+  </div>
+  <div class="statusline"><span class="dot" id="cardStatusDot"></span><span id="cardStatusText">—</span></div>
+  <div id="cardTask">—</div>
+  <div class="prog">
+    <div class="lbl"><span>PROGRESSO DA TAREFA</span><span id="cardProgVal">0%</span></div>
+    <div class="bar"><div id="cardProgFill"></div></div>
+  </div>
+  <button class="btn" id="btnFace">👁 Ver o rosto de perto&nbsp; <small style="opacity:.7">(F)</small></button>
+  <button class="btn" id="btnOverview">⌂ &nbsp;Voltar à visão geral</button>
+</div>
+
+<div id="legend"></div>
+<div id="hint"><b>Arrastar</b> gira · <b>Roda</b> zoom · <b>Clique</b> num agente · <b>F</b> rosto · <b>C</b> controles</div>
+<div id="toast"></div>
+
+<div id="loader">
+  <div class="ring"></div>
+  <h3>J.A.R.V.I.S. OFFICE</h3>
+  <p>Montando o escritório e acordando os agentes…</p>
+</div>
+
+<script>
+(function(){
+  function killLoader(){
+    var l=document.getElementById('loader');
+    if(!l || l.dataset.gone) return;
+    l.dataset.gone='1'; l.classList.add('done'); l.style.pointerEvents='none';
+    setTimeout(function(){ if(l && l.parentNode) l.parentNode.removeChild(l); },450);
+  }
+  window.__jarvisKillLoader=killLoader;
+  window.__jarvisLoaderTimer=setTimeout(killLoader,2000);
+  window.__jarvisFailTimer=setTimeout(function(){
+    if(!document.querySelector('#app canvas')){
+      killLoader();
+      var e=document.getElementById('errbox'); if(e) e.classList.add('show');
+      var m=document.getElementById('errmsg');
+      if(m && !m.textContent) m.textContent='O Three.js não carregou (CDN bloqueado) ou o navegador não suportou WebGL.';
+    }
+  },6000);
+})();
+</script>
+
+<div id="errbox"><div class="inner">
+  <h3>Não foi possível iniciar a cena 3D</h3>
+  <p>Seu navegador precisa de WebGL habilitado (Chrome, Edge ou Firefox atualizados). Verifique também a conexão — o Three.js carrega via CDN.</p>
+  <code id="errmsg"></code>
+  <button class="btn btn-primary" onclick="location.reload()">Tentar novamente</button>
+</div></div>
+
+<noscript><div style="position:fixed;inset:0;background:#0b0e15;color:#eef2f9;display:flex;align-items:center;justify-content:center;font-family:Arial">Ative o JavaScript para ver o escritório 3D.</div></noscript>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.168.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.168.0/examples/jsm/"
+  }
+}
+</script>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
