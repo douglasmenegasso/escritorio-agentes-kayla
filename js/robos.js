@@ -11,10 +11,6 @@ const HIPS_STAND=.86;
 const jointMat=M.joint, goldMat=M.gold;
 const ringMat=glowMat(0xf5b942,2.4);
 
-/* alturas conferidas com o assento de cada cadeira:
-   gamer  -> topo do assento ≈ 0,562  -> quadril 0,62
-   conselho -> topo do assento ≈ 0,535 -> quadril 0,60
-   coxa -1.25 / joelho +1.45 deixam os pés apoiados no piso. */
 const SEAT={ desk:{hips:.62,thigh:-1.25,knee:1.45}, meet:{hips:.60,thigh:-1.25,knee:1.45} };
 
 function facePanelGeo(w,h,sag){
@@ -26,59 +22,52 @@ function facePanelGeo(w,h,sag){
 const FACE_SCR=facePanelGeo(.175,.105,.038), FACE_BEZ=facePanelGeo(.192,.122,.048);
 
 /* =====================================================================
-   ETIQUETAS
-   • nome em destaque + cargo legível, fontes grandes
-   • fundo quase opaco, contorno escuro + borda da equipe + aro claro
-     (legível sobre parede clara de dia e sobre fundo escuro de noite)
-   • rabinho apontando para o robô
-   • tamanho medido em PIXELS DE TELA: não encolhe ao afastar a câmera
+   ETIQUETAS — texto/medidas/canvas em CACHE.
+   O canvas só é desenhado no build e quando as fontes carregam; as
+   fontes já ajustadas ficam guardadas, então nada de measureText ou
+   needsUpdate por frame. Tamanho continua em pixels de tela.
 ===================================================================== */
 function labelSprite(a,mini){
-  const W=mini?420:520, H=mini?120:196;
+  const W=mini?288:384, H=mini?82:146;
   const team=EQUIPES[a.equipe].cor;
   const [c,x]=makeCanvas(W,H);
+  let nameFont=null, roleFont=null;      /* cache das fontes ajustadas */
   const draw=()=>{
     x.clearRect(0,0,W,H);
-    const pad=12, tail=mini?14:18, rad=mini?20:24;
+    const pad=mini?8:9, tail=mini?10:13, rad=mini?15:18;
     const bx=pad, by=pad, bw=W-pad*2, bh=H-pad*2-tail;
-    /* sombra forte separa a etiqueta de qualquer fundo */
-    x.shadowColor='rgba(0,0,0,.85)'; x.shadowBlur=18; x.shadowOffsetY=4;
+    x.shadowColor='rgba(0,0,0,.85)'; x.shadowBlur=13; x.shadowOffsetY=3;
     rr(x,bx,by,bw,bh,rad); x.fillStyle='rgba(5,8,14,.97)'; x.fill();
     x.shadowBlur=0; x.shadowOffsetY=0;
-    /* aro claro (noite) + contorno escuro (dia) + borda da equipe */
-    x.strokeStyle='rgba(255,255,255,.13)'; x.lineWidth=12; rr(x,bx,by,bw,bh,rad); x.stroke();
-    x.strokeStyle='rgba(0,0,0,.92)'; x.lineWidth=8; rr(x,bx,by,bw,bh,rad); x.stroke();
-    x.strokeStyle=team; x.lineWidth=4; rr(x,bx+3,by+3,bw-6,bh-6,rad-3); x.stroke();
-    x.fillStyle=team; rr(x,bx+11,by+13,10,bh-26,5); x.fill();
-    /* rabinho apontando para baixo, na direção do robô */
+    x.strokeStyle='rgba(255,255,255,.13)'; x.lineWidth=9; rr(x,bx,by,bw,bh,rad); x.stroke();
+    x.strokeStyle='rgba(0,0,0,.92)'; x.lineWidth=6; rr(x,bx,by,bw,bh,rad); x.stroke();
+    x.strokeStyle=team; x.lineWidth=3; rr(x,bx+2,by+2,bw-4,bh-4,rad-2); x.stroke();
+    x.fillStyle=team; rr(x,bx+8,by+9,7,bh-18,4); x.fill();
     x.beginPath();
-    x.moveTo(W/2-17,by+bh-3); x.lineTo(W/2+17,by+bh-3); x.lineTo(W/2,by+bh+tail);
+    x.moveTo(W/2-12,by+bh-2); x.lineTo(W/2+12,by+bh-2); x.lineTo(W/2,by+bh+tail);
     x.closePath();
     x.fillStyle='rgba(5,8,14,.97)'; x.fill();
-    x.strokeStyle=team; x.lineWidth=3; x.stroke();
-    /* textos com contorno escuro */
+    x.strokeStyle=team; x.lineWidth=2; x.stroke();
     x.textAlign='left'; x.lineJoin='round'; x.miterLimit=2;
-    const tx=bx+34;
-    x.font=(mini?'800 60px':'800 62px')+' "Space Grotesk", Arial';
-    fitText(x,a.nome,bw-58);
-    x.lineWidth=8; x.strokeStyle='rgba(0,0,0,.95)'; x.strokeText(a.nome,tx,mini?by+70:by+72);
-    x.fillStyle='#ffffff'; x.fillText(a.nome,tx,mini?by+70:by+72);
+    const tx=bx+25;
+    if(nameFont===null){ x.font=(mini?'800 41px':'800 46px')+' "Space Grotesk", Arial'; fitText(x,a.nome,bw-42); nameFont=x.font; }
+    else x.font=nameFont;
+    x.lineWidth=6; x.strokeStyle='rgba(0,0,0,.95)'; x.strokeText(a.nome,tx,mini?by+46:by+53);
+    x.fillStyle='#ffffff'; x.fillText(a.nome,tx,mini?by+46:by+53);
     if(!mini){
-      x.font='600 38px "Space Grotesk", Arial';
-      fitText(x,a.cargo,bw-58);
-      x.lineWidth=6; x.strokeStyle='rgba(0,0,0,.95)'; x.strokeText(a.cargo,tx,by+130);
-      x.fillStyle='#dde5f3'; x.fillText(a.cargo,tx,by+130);
+      if(roleFont===null){ x.font='600 28px "Space Grotesk", Arial'; fitText(x,a.cargo,bw-42); roleFont=x.font; }
+      else x.font=roleFont;
+      x.lineWidth=4; x.strokeStyle='rgba(0,0,0,.95)'; x.strokeText(a.cargo,tx,by+96);
+      x.fillStyle='#dde5f3'; x.fillText(a.cargo,tx,by+96);
     }
-    tex.needsUpdate=true;
+    tex.needsUpdate=true;                /* único ponto de upload da textura */
   };
   const tex=canvasTex(c); draw(); redrawFns.push(draw);
   const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:tex,transparent:true,depthTest:false,depthWrite:false}));
   sp.center.set(.5,0); sp.renderOrder=mini?60:61; sp.visible=false; sp.userData.aid=a.id;
-  /* piso de legibilidade: nome ≈ 20 px, cargo ≈ 12,6 px na tela */
   sp.userData.px=mini?{w:132,h:132*H/W}:{w:172,h:172*H/W};
   return sp;
 }
-/* haste fina ligando a etiqueta deslocada ao ponto acima do robô */
 function stemSprite(a){
   const [c,x]=makeCanvas(8,128);
   const draw=()=>{
@@ -124,14 +113,15 @@ function drawFace(r,t){
   const speaker=talking&&r.group.members[r.group.speaker]===r;
   const openH=Math.max(5,72*(1-e.blink*.95));
   const pw=speaker?38:34, ph=Math.max(4,openH*.62);
-  [88,168].forEach(cx=>{
+  for(let i=0;i<2;i++){
+    const cx=i?168:88;
     x.fillStyle=hexA(col,.15); rr(x,cx-31,74-openH/2,62,openH,Math.min(24,openH/2)); x.fill();
     x.strokeStyle=hexA(col,.38); x.lineWidth=2; rr(x,cx-31,74-openH/2,62,openH,Math.min(24,openH/2)); x.stroke();
     const px=cx+e.lx*13, py=74+e.ly*10;
     x.fillStyle=col; rr(x,px-pw/2,py-ph/2,pw,ph,Math.min(15,ph/2)); x.fill();
     if(ph>12){ x.fillStyle='rgba(255,255,255,.85)';
       x.beginPath(); x.arc(px-pw*.2,py-ph*.22,Math.max(2,ph*.1),0,Math.PI*2); x.fill(); }
-  });
+  }
   if(speaker){ for(let i=0;i<5;i++){ const h=5+Math.abs(Math.sin(t*9+i*.9))*15;
       x.fillStyle=hexA(col,.8); rr(x,104+i*12,128-h/2,7,h,3); x.fill(); } }
   else { x.fillStyle=hexA(col,.22); rr(x,112,126,32,4,2); x.fill(); }
@@ -148,7 +138,7 @@ function buildRobot(a){
 
   const chair=chairByAgent[a.id]||null;
   const wantsSit=(a.pose==='desk'||a.pose==='meet');
-  const seated=wantsSit&&!!chair;                 /* nunca senta sem cadeira */
+  const seated=wantsSit&&!!chair;
   const seatCfg=a.pose==='meet'?SEAT.meet:SEAT.desk;
   const hipsSeat=seated?seatCfg.hips:HIPS_STAND;
 
@@ -214,7 +204,8 @@ function buildRobot(a){
   const ring=new THREE.Mesh(TOR(.32,.018,Math.PI*2,28),ringMat);
   ring.rotation.x=Math.PI/2; ring.position.y=.03; ring.visible=false; root.add(ring);
   root.traverse(o=>{ o.userData.aid=a.id; });
-  const r={a,root,hips,head,armL,armR,legL,legR,labelFull,labelMini,stem,labelY,bubble,ring,visorMat,reactorMat,faceMat,
+  const r={a,idx:robots.length,root,hips,head,armL,armR,legL,legR,labelFull,labelMini,stem,labelY,bubble,ring,
+    visorMat,reactorMat,faceMat,
     face:{c:fc,x:fx,tex:faceTex},eyeColor,
     eye:{blink:0,blinkT:rand(1.2,4.5),blinkPhase:0,lx:0,ly:0,tx:0,ty:0,sacT:rand(.4,2)},
     faceAcc:rand(0,.07),
@@ -223,7 +214,8 @@ function buildRobot(a){
     seatCfg, chair,
     poseT:seated?0:1,mode:'home',
     path:null,pathIdx:0,walkPh:rand(0,Math.PI*2),group:null,
-    phase:rand(0,Math.PI*2)};
+    phase:rand(0,Math.PI*2),
+    lab:{sx:0,sy:0,onScreen:true,screenH:120,lx:a.pos[0],lz:a.pos[1],lm:'home',rank:4}};
   const dyn=new Set([ring,labelFull,labelMini,stem,bubble.sp]);
   root.traverse(o=>{ if(o.isMesh&&!dyn.has(o)){ o.updateMatrix(); o.matrixAutoUpdate=false; } });
   drawFace(r,0); robots.push(r);
@@ -267,7 +259,7 @@ function hitsObst(x1,z1,x2,z2,o){
     const nx=(px-o.cx)/rx,nz=(pz-o.cz)/rz; if(nx*nx+nz*nz<1) return true; }
   return false;
 }
-function clear(x1,z1,x2,z2){ return !OBST.some(o=>hitsObst(x1,z1,x2,z2,o)); }
+function clear(x1,z1,x2,z2){ for(let i=0;i<OBST.length;i++) if(hitsObst(x1,z1,x2,z2,OBST[i])) return false; return true; }
 function findPath(fx,fz,tx,tz){
   if(clear(fx,fz,tx,tz)) return [[tx,tz]];
   for(const v of AISLES) if(clear(fx,fz,v[0],v[1])&&clear(v[0],v[1],tx,tz)) return [v,[tx,tz]];
@@ -302,10 +294,11 @@ const DIALOGOS=[
 ];
 const groups=[]; let nextConvo=5;
 function tryStartConvo(){
-  const free=SPOTS.map((s,i)=>i).filter(i=>!spotBusy[i]); if(!free.length) return;
+  const free=[]; for(let i=0;i<SPOTS.length;i++) if(!spotBusy[i]) free.push(i);
+  if(!free.length) return;
   const si=free[Math.floor(Math.random()*free.length)],spot=SPOTS[si];
-  const deskAway=robots.filter(r=>r.a.pose==='desk'&&r.mode!=='home').length;
-  let cands=robots.filter(r=>r.mode==='home'&&state.faceView!==r);
+  let deskAway=0; for(const r of robots) if(r.a.pose==='desk'&&r.mode!=='home') deskAway++;
+  const cands=[]; for(const r of robots) if(r.mode==='home'&&state.faceView!==r) cands.push(r);
   cands.sort(()=>Math.random()-.5);
   const want=Math.random()<.4?3:2; const members=[]; let away=deskAway;
   for(const r of cands){
@@ -316,14 +309,15 @@ function tryStartConvo(){
     const p=findPath(r.root.position.x,r.root.position.z,tx,tz); if(!p) continue;
     r.path=p; r.pathIdx=0; r.mode='walk'; members.push(r); if(r.a.pose==='desk') away++;
   }
-  if(members.length<2){ members.forEach(r=>{ r.mode='home'; r.path=null; }); return; }
+  if(members.length<2){ for(const r of members){ r.mode='home'; r.path=null; } return; }
   spotBusy[si]=true;
   const lines=DIALOGOS[Math.floor(Math.random()*DIALOGOS.length)];
   const g={si,spot:spot.p,members,state:'gather',lines,lineIdx:0,lineTimer:0,timer:lines.length*3.1+1.2,speaker:-1};
-  members.forEach(r=>r.group=g); groups.push(g);
+  for(const r of members) r.group=g;
+  groups.push(g);
 }
 function showLine(g,i){
-  g.members.forEach(r=>{ r.bubble.sp.visible=false; r.bubble.scale=0; });
+  for(const r of g.members){ r.bubble.sp.visible=false; r.bubble.scale=0; }
   const r=g.members[i%g.members.length];
   drawBubble(r.bubble,r.a,g.lines[i]); r.bubble.sp.visible=true; r.bubble.scale=.5;
   g.speaker=i%g.members.length;
@@ -332,14 +326,16 @@ export function updateGroups(dt,t){
   if(t>nextConvo&&groups.length<2){ tryStartConvo(); nextConvo=t+rand(7,13); }
   for(let i=groups.length-1;i>=0;i--){
     const g=groups[i];
-    if(g.state==='gather'){ if(g.members.every(r=>r.mode==='talk')){ g.state='chat'; g.lineTimer=3.1; showLine(g,0); } }
-    else{
+    if(g.state==='gather'){
+      let all=true; for(const r of g.members) if(r.mode!=='talk'){ all=false; break; }
+      if(all){ g.state='chat'; g.lineTimer=3.1; showLine(g,0); }
+    } else {
       g.timer-=dt*state.speed; g.lineTimer-=dt*state.speed;
       if(g.lineTimer<=0){ g.lineIdx++;
         if(g.lineIdx<g.lines.length){ showLine(g,g.lineIdx); g.lineTimer=3.1; }
-        else g.members.forEach(r=>{ r.bubble.sp.visible=false; r.bubble.scale=0; }); }
+        else for(const r of g.members){ r.bubble.sp.visible=false; r.bubble.scale=0; } }
       if(g.timer<=0){
-        g.members.forEach(r=>{ r.bubble.sp.visible=false; r.bubble.scale=0; r.group=null; goHome(r); });
+        for(const r of g.members){ r.bubble.sp.visible=false; r.bubble.scale=0; r.group=null; goHome(r); }
         spotBusy[g.si]=false; groups.splice(i,1);
       }
     }
@@ -365,10 +361,9 @@ export function updateRobot(r,dt,t){
       r.walkPh+=dt*sp*7.4; }
     swing=moving?.42:0;
   } else if(r.mode==='talk'&&r.group){
-    const [sx,sz]=r.group.spot;
+    const sx=r.group.spot[0],sz=r.group.spot[1];
     r.root.rotation.y=angleLerp(r.root.rotation.y,Math.atan2(sx-r.root.position.x,sz-r.root.position.z),Math.min(1,dt*4));
   } else if(r.mode==='home'){
-    /* em casa, o robô converge exatamente para o assento da sua cadeira */
     const pos=r.root.position;
     const dx=r.home.x-pos.x, dz=r.home.z-pos.z;
     if(dx*dx+dz*dz>1e-5){ const k=Math.min(1,dt*6); pos.x+=dx*k; pos.z+=dz*k; }
@@ -426,126 +421,186 @@ export function updateRobot(r,dt,t){
     e.sacT=rand(.7,2.4);
   }
   e.lx=lerp(e.lx,e.tx,Math.min(1,dt*9)); e.ly=lerp(e.ly,e.ty,Math.min(1,dt*9));
+  /* rosto só redesenha quando dá para ver os olhos; fora da tela, quase nunca */
   r.faceAcc+=dt;
-  const near=camera.zoom>1.3||frozen;
-  const fi=near?.075:1.2;
+  const fi=frozen?.06:(r.lab.onScreen?(r.lab.screenH>150?.08:.8):4);
   if(r.faceAcc>fi){ r.faceAcc=0; drawFace(r,t); }
-  if(r.bubble.sp.visible){ r.bubble.scale=lerp(r.bubble.scale,1,Math.min(1,dt*7)); }
+  if(r.bubble.sp.visible&&r.bubble.scale<1) r.bubble.scale=lerp(r.bubble.scale,1,Math.min(1,dt*7));
   if(r.ring.visible){ const s=1+Math.sin(t*4)*.08; r.ring.scale.set(s,s,1); }
 }
 
 /* =====================================================================
-   LAYOUT DAS ETIQUETAS
-   • tamanho em pixels de tela (piso de legibilidade garantido)
-   • nunca sobrepõe outra etiqueta: empilha para cima com haste de ligação
-   • evita cabeças e, quando há espaço, as telas (telão / painel / TV)
-   • duas passadas: primeiro tenta sem tocar em telas; se não couber,
-     usa a versão compacta (ainda legível) em vez de esconder o agente
+   LAYOUT DAS ETIQUETAS — só recalcula quando algo relevante muda.
+   Os sprites são filhos do robô, então acompanhar o movimento é de
+   graça; a escala só depende de zoom/viewport. Fora disso: zero trabalho.
+   Sem alocação por passe: retângulos, vetores e índices são reutilizados.
 ===================================================================== */
 const _pv=new THREE.Vector3();
-const placed=[];      /* etiquetas + bolhas + cabeças: proibido sobrepor */
-const screenRects=[]; /* telas: evitar de preferência */
-/* espelham a geometria das telas da parede (sala.js) — só leitura */
+const S={x:0,y:0,z:0};
+const OCC=[]; let occN=0;
+const SCR=[]; let scrN=0;
 const SCREEN_ZONES=[
-  {t:'back', z:-7.80, x1:-9.45,x2:2.65, y1:1.10,y2:5.40},  /* telão */
-  {t:'back', z:-7.84, x1:5.30,x2:8.70, y1:0.95,y2:2.90},   /* painel de execuções */
-  {t:'left', x:-10.82, z1:-2.20,z2:2.90, y1:2.10,y2:5.00}  /* TV da DJC */
+  {t:'back', z:-7.80, x1:-9.45,x2:2.65, y1:1.10,y2:5.40},
+  {t:'back', z:-7.84, x1:5.30,x2:8.70, y1:0.95,y2:2.90},
+  {t:'left', x:-10.82, z1:-2.20,z2:2.90, y1:2.10,y2:5.00}
 ];
-function overlaps(a,b){ return !(a.x+a.w+5<b.x||b.x+b.w+5<a.x||a.y+a.h+4<b.y||b.y+b.h+4<a.y); }
+const ZP=[[0,0,0],[0,0,0],[0,0,0],[0,0,0]];
+const orderIdx=[]; const rankArr=[]; const pendIdx=[]; let pendN=0;
+for(let i=0;i<robots.length;i++){ orderIdx.push(i); rankArr.push(4); }
+function cmpOrder(a,b){ return (rankArr[a]-rankArr[b])||(a-b); }
+function pushOcc(x,y,w,h){ let r=OCC[occN]; if(!r) r=OCC[occN]={x:0,y:0,w:0,h:0};
+  r.x=x;r.y=y;r.w=w;r.h=h; occN++; return r; }
+function pushScr(x,y,w,h){ let r=SCR[scrN]; if(!r) r=SCR[scrN]={x:0,y:0,w:0,h:0};
+  r.x=x;r.y=y;r.w=w;r.h=h; scrN++; return r; }
 function toScreen(x,y,z){
   _pv.set(x,y,z).project(camera);
-  return {x:(_pv.x*.5+.5)*innerWidth, y:(-_pv.y*.5+.5)*innerHeight, z:_pv.z};
+  S.x=(_pv.x*.5+.5)*innerWidth; S.y=(-_pv.y*.5+.5)*innerHeight; S.z=_pv.z;
+  return S;
+}
+function hits(x,y,w,h,list,n){
+  for(let i=0;i<n;i++){ const o=list[i];
+    if(!(x+w+5<o.x||o.x+o.w+5<x||y+h+4<o.y||o.y+o.h+4<y)) return true; }
+  return false;
 }
 function zoneRect(zn){
-  let pts;
   if(zn.t==='back'){
-    if(camera.position.z<=zn.z) return null;
-    pts=[[zn.x1,zn.y1,zn.z],[zn.x2,zn.y1,zn.z],[zn.x1,zn.y2,zn.z],[zn.x2,zn.y2,zn.z]];
+    if(camera.position.z<=zn.z) return false;
+    ZP[0][0]=zn.x1;ZP[0][1]=zn.y1;ZP[0][2]=zn.z;
+    ZP[1][0]=zn.x2;ZP[1][1]=zn.y1;ZP[1][2]=zn.z;
+    ZP[2][0]=zn.x1;ZP[2][1]=zn.y2;ZP[2][2]=zn.z;
+    ZP[3][0]=zn.x2;ZP[3][1]=zn.y2;ZP[3][2]=zn.z;
   } else {
-    if(camera.position.x<=zn.x) return null;
-    pts=[[zn.x,zn.y1,zn.z1],[zn.x,zn.y1,zn.z2],[zn.x,zn.y2,zn.z1],[zn.x,zn.y2,zn.z2]];
+    if(camera.position.x<=zn.x) return false;
+    ZP[0][0]=zn.x;ZP[0][1]=zn.y1;ZP[0][2]=zn.z1;
+    ZP[1][0]=zn.x;ZP[1][1]=zn.y1;ZP[1][2]=zn.z2;
+    ZP[2][0]=zn.x;ZP[2][1]=zn.y2;ZP[2][2]=zn.z1;
+    ZP[3][0]=zn.x;ZP[3][1]=zn.y2;ZP[3][2]=zn.z2;
   }
   let minX=1e9,maxX=-1e9,minY=1e9,maxY=-1e9;
-  for(const p of pts){
-    const s=toScreen(p[0],p[1],p[2]);
-    if(s.z>1) return null;
+  for(let i=0;i<4;i++){
+    const s=toScreen(ZP[i][0],ZP[i][1],ZP[i][2]);
+    if(s.z>1) return false;
     if(s.x<minX)minX=s.x; if(s.x>maxX)maxX=s.x;
     if(s.y<minY)minY=s.y; if(s.y>maxY)maxY=s.y;
   }
-  if(maxX<0||minX>innerWidth||maxY<0||minY>innerHeight) return null;
-  return {x:minX,y:minY,w:maxX-minX,h:maxY-minY};
+  if(maxX<0||minX>innerWidth||maxY<0||minY>innerHeight) return false;
+  pushScr(minX,minY,maxX-minX,maxY-minY);
+  return true;
 }
 function placeLabel(r,sp,sx,sy,px2w,k,avoidScreens){
-  const w=sp.userData.px.w*k, h=sp.userData.px.h*k;
-  const step=h+8;
+  const w=sp.userData.px.w*k, h=sp.userData.px.h*k, step=h+8;
   for(let lvl=0;lvl<5;lvl++){
-    const dy=lvl*step;
-    const rect={x:sx-w/2,y:sy-h-dy,w,h};
-    if(rect.y<70) break;                       /* não invade a barra do topo */
-    if(rect.x<-8||rect.x+w>innerWidth+8) continue;
-    if(placed.some(o=>overlaps(rect,o))) continue;
-    if(avoidScreens&&screenRects.some(o=>overlaps(rect,o))) continue;
+    const dy=lvl*step, rx=sx-w/2, ry=sy-h-dy;
+    if(ry<70) break;
+    if(rx<-8||rx+w>innerWidth+8) continue;
+    if(hits(rx,ry,w,h,OCC,occN)) continue;
+    if(avoidScreens&&hits(rx,ry,w,h,SCR,scrN)) continue;
     sp.visible=true;
     sp.position.y=r.labelY+dy*px2w;
     sp.scale.set(w*px2w,h*px2w,1);
-    placed.push(rect);
-    if(dy>0){
-      r.stem.visible=true;
-      r.stem.position.y=r.labelY;
-      r.stem.scale.set(7*px2w,dy*px2w,1);
-    }
+    pushOcc(rx,ry,w,h);
+    if(dy>0){ r.stem.visible=true; r.stem.position.y=r.labelY; r.stem.scale.set(7*px2w,dy*px2w,1); }
     return true;
   }
   return false;
 }
 export function layoutLabels(){
   const px2w=(2*state.frustum)/(innerHeight*camera.zoom);
-  const k=clamp(innerHeight/900,1,1.35);   /* piso: nunca abaixo do legível */
-  placed.length=0; screenRects.length=0;
-
-  robots.forEach(r=>{ r.labelFull.visible=false; r.labelMini.visible=false; r.stem.visible=false; });
+  const k=clamp(innerHeight/900,1,1.35);
+  occN=0; scrN=0; pendN=0;
+  for(let i=0;i<robots.length;i++){
+    const r=robots[i];
+    r.labelFull.visible=false; r.labelMini.visible=false; r.stem.visible=false;
+    r.lab.onScreen=false;
+  }
   if(!state.labels) return;
-
-  SCREEN_ZONES.forEach(zn=>{ const r=zoneRect(zn); if(r) screenRects.push(r); });
-  /* cabeças ocupadas: a etiqueta não senta em cima de um rosto */
-  robots.forEach(r=>{
+  for(let i=0;i<SCREEN_ZONES.length;i++) zoneRect(SCREEN_ZONES[i]);
+  for(let i=0;i<robots.length;i++){
+    const r=robots[i];
     r.head.getWorldPosition(_pv);
     const s=toScreen(_pv.x,_pv.y+.08,_pv.z);
-    if(s.z>1) return;
-    placed.push({x:s.x-22*k,y:s.y-26*k,w:44*k,h:52*k});
-  });
-  /* bolhas de fala têm prioridade absoluta */
-  robots.forEach(r=>{
-    if(!r.bubble.sp.visible) return;
+    if(s.z>1) continue;
+    pushOcc(s.x-22*k,s.y-26*k,44*k,52*k);
+  }
+  for(let i=0;i<robots.length;i++){
+    const r=robots[i];
+    if(!r.bubble.sp.visible) continue;
     r.root.getWorldPosition(_pv);
     const s=toScreen(_pv.x,_pv.y+(r.home.seated?1.58:1.80),_pv.z);
-    if(s.z>1) return;
+    if(s.z>1) continue;
     const pw=r.bubble.sp.userData.px, sc=r.bubble.scale;
     const w=pw.w*k*sc, h=pw.h*k*sc;
     r.bubble.sp.scale.set(pw.w*k*px2w*sc,pw.h*k*px2w*sc,1);
-    placed.push({x:s.x-w/2,y:s.y-h,w,h});
-  });
-
-  const order=robots.slice().sort((a,b)=>{
-    const pa=(a.a.lead?0:state.selected===a?1:state.hovered===a?2:a.bubble.sp.visible?3:4);
-    const pb=(b.a.lead?0:state.selected===b?1:state.hovered===b?2:b.bubble.sp.visible?3:4);
-    return pa-pb;
-  });
-  const pending=[];
-  for(const r of order){
+    pushOcc(s.x-w/2,s.y-h,w,h);
+  }
+  for(let i=0;i<robots.length;i++){
+    const r=robots[i];
+    rankArr[i]=r.a.lead?0:state.selected===r?1:state.hovered===r?2:r.bubble.sp.visible?3:4;
+    orderIdx[i]=i;
+  }
+  orderIdx.sort(cmpOrder);
+  for(let oi=0;oi<orderIdx.length;oi++){
+    const r=robots[orderIdx[oi]];
     if(r.bubble.sp.visible) continue;
     if(state.faceView===r&&camera.zoom>3) continue;
     r.root.getWorldPosition(_pv);
-    const s=toScreen(_pv.x,_pv.y+r.labelY,_pv.z);
-    if(s.z>1||s.x<-90||s.x>innerWidth+90||s.y<64||s.y>innerHeight-14) continue;
-    if(placeLabel(r,r.labelFull,s.x,s.y,px2w,k,true)) continue;
-    if(placeLabel(r,r.labelMini,s.x,s.y,px2w,k,true)) continue;
-    pending.push({r,sx:s.x,sy:s.y});
+    const base=toScreen(_pv.x,_pv.y+r.labelY,_pv.z);
+    const sx=base.x, sy=base.y, sz=base.z;
+    const top=toScreen(_pv.x,_pv.y+r.labelY+1.0,_pv.z);
+    r.lab.screenH=Math.abs(top.y-sy);
+    r.lab.sx=sx; r.lab.sy=sy;
+    r.lab.lx=r.root.position.x; r.lab.lz=r.root.position.z; r.lab.lm=r.mode;
+    if(sz>1||sx<-90||sx>innerWidth+90||sy<64||sy>innerHeight-14) continue;
+    r.lab.onScreen=true;
+    if(placeLabel(r,r.labelFull,sx,sy,px2w,k,true)) continue;
+    if(placeLabel(r,r.labelMini,sx,sy,px2w,k,true)) continue;
+    pendIdx[pendN++]=orderIdx[oi];
   }
-  /* sem espaço livre: compacta legível, permitindo ficar sobre uma tela
-     (melhor que esconder o agente) — nunca sobrepõe outra etiqueta */
-  for(const p of pending){
-    if(placeLabel(p.r,p.r.labelMini,p.sx,p.sy,px2w,k,false)) continue;
-    placeLabel(p.r,p.r.labelFull,p.sx,p.sy,px2w,k,false);
+  for(let i=0;i<pendN;i++){
+    const r=robots[pendIdx[i]];
+    if(placeLabel(r,r.labelMini,r.lab.sx,r.lab.sy,px2w,k,false)) continue;
+    placeLabel(r,r.labelFull,r.lab.sx,r.lab.sy,px2w,k,false);
   }
+}
+
+/* ---- portão: decide se vale recalcular (câmera / robôs / estado) ---- */
+const lastCam=new THREE.Vector3(1e9,1e9,1e9);
+const lastQ=new THREE.Quaternion();
+let lastZoom=-1, lastFrustum=-1, lastW=-1, lastH=-1, lastSig=-1, labAcc=0, labForce=true;
+function stateSig(){
+  let s=state.labels?1:0;
+  s+=(state.selected?state.selected.idx+1:0)*16;
+  s+=(state.hovered?state.hovered.idx+1:0)*256;
+  s+=(state.faceView?state.faceView.idx+1:0)*4096;
+  let mask=0;
+  for(let i=0;i<robots.length;i++){
+    const r=robots[i];
+    if(r.bubble.sp.visible) mask|=(1<<i);
+    if(r.bubble.sp.visible&&r.bubble.scale<.995) return -1;   /* bolha crescendo */
+  }
+  return s+mask*65536;
+}
+function relevantChange(){
+  if(camera.position.distanceToSquared(lastCam)>1e-4) return true;
+  if(Math.abs(camera.quaternion.dot(lastQ))<0.9999995) return true;
+  if(camera.zoom!==lastZoom||state.frustum!==lastFrustum) return true;
+  if(innerWidth!==lastW||innerHeight!==lastH) return true;
+  for(let i=0;i<robots.length;i++){
+    const r=robots[i], L=r.lab;
+    if(r.mode!==L.lm) return true;
+    const dx=r.root.position.x-L.lx, dz=r.root.position.z-L.lz;
+    if(dx*dx+dz*dz>0.0036) return true;
+  }
+  return false;
+}
+export function markLabelsDirty(){ labForce=true; }
+export function updateLabels(dt){
+  labAcc+=dt;
+  if(labAcc<0.12&&!labForce) return;          /* no máx. ~8 recalculadas por segundo */
+  const sig=stateSig();
+  if(!labForce&&sig===lastSig&&!relevantChange()) return;
+  labAcc=0; labForce=false; lastSig=sig;
+  lastCam.copy(camera.position); lastQ.copy(camera.quaternion);
+  lastZoom=camera.zoom; lastFrustum=state.frustum; lastW=innerWidth; lastH=innerHeight;
+  layoutLabels();
 }

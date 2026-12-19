@@ -2,11 +2,11 @@ import * as THREE from 'three';
 import { renderer, camera, controls, state, ledMats, keyGlowMats } from './core.js';
 import { $, clamp, hideLoader, fail, toast, redrawFns, freezeStatic, TAU } from './utils.js';
 import { EXEC_REFRESH_MS } from './config.js';
-import { room, drawPanel, drawTV, clockHands,
-         initVideo, updateVideo, resizeVideo } from './sala.js';
-import { screenJobs, loadExecutions } from './telas.js';
+import { room, drawPanel, panelVisible, drawTV, tvVisible, clockHands,
+         initVideo, updateVideo, resizeVideo, videoState } from './sala.js';
+import { screenJobs, loadExecutions, updateExecutions } from './telas.js';
 import { holoGroup } from './moveis.js';
-import { robots, updateGroups, updateRobot, layoutLabels, bambino } from './robos.js';
+import { robots, updateGroups, updateRobot, updateLabels, markLabelsDirty, bambino } from './robos.js';
 import { renderFrame, QUALITY, applyQuality, initialQuality } from './postfx.js';
 import { applyMode, syncAutoMode } from './luz.js';
 import { frameScene, refit, orientFor, flyTo, updateCamera } from './camera.js';
@@ -20,22 +20,22 @@ try{
   applyQuality(state.quality,true);
   camera.zoom=1.04; camera.updateProjectionMatrix();
 
-  /* nasce no período certo do relógio local e segue acompanhando */
   syncAutoMode(true);
   applyMode();
   setInterval(()=>syncAutoMode(false),30000);
 
   freezeStatic(room);
-  initVideo();
+  initVideo();                 /* não cria iframe nem faz rede: TV desligada */
   resizeVideo();
+  markLabelsDirty();
 
-  /* execuções reais: leitura inicial + releitura periódica do arquivo */
-  loadExecutions().then(renderExecs);
+  loadExecutions().then(()=>{ renderExecs(); markLabelsDirty(); });
   setInterval(()=>{ loadExecutions().then(renderExecs); },EXEC_REFRESH_MS);
   addEventListener('visibilitychange',()=>{
     if(document.hidden) return;
     loadExecutions().then(renderExecs);
     syncAutoMode(false);
+    markLabelsDirty();
   });
 
   function onResize(){
@@ -43,6 +43,7 @@ try{
     if(key!==state.orientKey) frameScene(!state.selected); else refit();
     renderer.setSize(innerWidth,innerHeight);
     resizeVideo();
+    markLabelsDirty();
   }
   addEventListener('resize',onResize);
 
@@ -52,12 +53,15 @@ try{
     const ok=Number.isFinite(renderer.toneMappingExposure)&&renderer.toneMappingExposure>=.8&&renderer.toneMappingExposure<=1.3
       &&state.modeT>=0&&state.modeT<=1;
     if(!ok){ state.modeT=clamp(state.modeT,0,1); console.warn('[JARVIS] watchdog corrigiu um valor fora de faixa.'); }
-    if(wdN>=12){ console.info('[JARVIS] autoteste 60s: exposição estável, sem acúmulo ✔'); clearInterval(watchdog); }
+    if(wdN>=12){ console.info('[JARVIS] autoteste 60s: exposição estável ✔'); clearInterval(watchdog); }
   },5000);
 
   const clock=new THREE.Clock();
-  let frames=0,fpsTime=0,firstFrame=false,ledHue=.52,labelAcc=0,lowFps=0;
-  let panelAcc=0,tvAcc=0,execAcc=0,shadowTick=0;
+  let frames=0,fpsTime=0,firstFrame=false,lowFps=0;
+  let ledHue=.52, ledAcc=0, clockAcc=0, panelAcc=0, tvAcc=0, execAcc=0, screenAcc=0;
+  let lastModeT=-1, lastGlow=null, shadowTick=0;
+  const NLED=ledMats.length, NKEY=keyGlowMats.length, NROB=robots.length;
+
   flyTo(controls.target.clone(),1,700);
   setTimeout(hideLoader,1500);
   setTimeout(()=>{ if(bambino) toast('👑 Bambino (J.A.R.V.I.S.) está na primeira estação, à esquerda'); },2600);
@@ -68,41 +72,71 @@ try{
 
     updateCamera(dt);
 
-    /* alcança o alvo do ciclo (contínuo no amanhecer/entardecer) */
+    /* blend dia/noite: interpola sempre, mas só reaplica luzes quando muda */
     state.modeT=clamp(state.modeT+(state.modeTarget-state.modeT)*Math.min(1,dt*2.6),0,1);
-    applyMode();
+    if(Math.abs(state.modeT-lastModeT)>2e-4||state.glow!==lastGlow){
+      lastModeT=state.modeT; lastGlow=state.glow; applyMode();
+    }
 
+    /* LEDs: ciclo de matiz lentíssimo → 8 Hz é imperceptível e 7× mais barato */
     ledHue=(ledHue+dt*.02)%1;
-    ledMats.forEach((m,i)=>m.emissive.setHSL((ledHue+i*.17)%1,.85,.6));
-    keyGlowMats.forEach((m,i)=>m.emissive.setHSL((ledHue+.15+i*.11)%1,.85,.55));
+    ledAcc+=dt;
+    if(ledAcc>=.125){
+      ledAcc=0;
+      for(let i=0;i<NLED;i++) ledMats[i].emissive.setHSL((ledHue+i*.17)%1,.85,.6);
+      for(let i=0;i<NKEY;i++) keyGlowMats[i].emissive.setHSL((ledHue+.15+i*.11)%1,.85,.55);
+    }
 
     holoGroup.rotation.y=t*.5;
     holoGroup.children[1].rotation.z=t*.7;
     holoGroup.children[2].rotation.z=-t*.5;
     holoGroup.position.y=1.55+Math.sin(t*1.2)*.04;
 
+    updateExecutions(dt);
     updateGroups(dt,t);
-    robots.forEach(r=>updateRobot(r,dt,t));
-    labelAcc+=dt; if(labelAcc>.1){ labelAcc=0; layoutLabels(); }
+    for(let i=0;i<NROB;i++) updateRobot(robots[i],dt,t);
+    updateLabels(dt);                    /* portão interno: só recalcula se mudou */
 
-    const now=new Date();
-    const sec=now.getSeconds()+now.getMilliseconds()/1000, min=now.getMinutes()+sec/60, hr=(now.getHours()%12)+min/60;
-    clockHands.s.rotation.z=-sec/60*TAU;
-    clockHands.m.rotation.z=-min/60*TAU;
-    clockHands.h.rotation.z=-hr/12*TAU;
-
-    const mul=QUALITY[state.quality].texMul*(camera.zoom<.8?1.8:1);
-    for(let i=0;i<screenJobs.length;i++){
-      const j=screenJobs[i]; j.acc+=dt;
-      if(j.acc>j.interval*mul){ j.fn(t); j.acc=0; }
+    /* relógio de parede: 12 Hz basta para o ponteiro parecer contínuo */
+    clockAcc+=dt;
+    if(clockAcc>=.083){
+      clockAcc=0;
+      const now=new Date();
+      const sec=now.getSeconds()+now.getMilliseconds()/1000, min=now.getMinutes()+sec/60, hr=(now.getHours()%12)+min/60;
+      clockHands.s.rotation.z=-sec/60*TAU;
+      clockHands.m.rotation.z=-min/60*TAU;
+      clockHands.h.rotation.z=-hr/12*TAU;
     }
-    panelAcc+=dt; if(panelAcc>.4*mul){ drawPanel(t); panelAcc=0; }
-    tvAcc+=dt; if(tvAcc>.5*mul){ drawTV(t); tvAcc=0; }
-    execAcc+=dt; if(execAcc>.5){ renderExecs(); execAcc=0; }
 
+    /* monitores: cada job decide se o conteúdo mudou (assinatura) */
+    const mul=QUALITY[state.quality].texMul*(camera.zoom<.8?1.8:1);
+    screenAcc+=dt;
+    if(screenAcc>=.2){
+      const step=screenAcc; screenAcc=0;
+      for(let i=0;i<screenJobs.length;i++){
+        const j=screenJobs[i]; j.acc+=step;
+        if(j.acc<j.interval*mul) continue;
+        j.acc=0;
+        if(j.sig){ const s=j.sig(); if(s===j.last) continue; j.last=s; }
+        j.fn(t);
+      }
+    }
+    /* telão e TV: só quando visíveis; drawPanel ainda filtra por assinatura */
+    panelAcc+=dt;
+    if(panelAcc>=.4*mul){ panelAcc=0; if(panelVisible()) drawPanel(t); }
+    tvAcc+=dt;
+    const tvEvery=videoState.on?.5:1.2;
+    if(tvAcc>=tvEvery*mul){ tvAcc=0; if(tvVisible()) drawTV(t); }
+
+    execAcc+=dt; if(execAcc>=1){ execAcc=0; renderExecs(); }
+
+    /* sombras: só quando há movimento; parado, 2×/s */
     if(renderer.shadowMap.enabled){
       shadowTick++;
-      if(shadowTick%QUALITY[state.quality].shadowEvery===0) renderer.shadowMap.needsUpdate=true;
+      let moving=false;
+      for(let i=0;i<NROB;i++){ const r=robots[i]; if(r.mode!=='home'||r.poseT>.02&&r.poseT<.98){ moving=true; break; } }
+      const every=moving?QUALITY[state.quality].shadowEvery:30;
+      if(shadowTick%every===0) renderer.shadowMap.needsUpdate=true;
     }
 
     renderFrame();
@@ -128,5 +162,5 @@ try{
   }
   animate();
 
-  if(document.fonts&&document.fonts.ready) document.fonts.ready.then(()=>redrawFns.forEach(f=>f()));
+  if(document.fonts&&document.fonts.ready) document.fonts.ready.then(()=>{ redrawFns.forEach(f=>f()); markLabelsDirty(); });
 }catch(err){ fail(err); }
