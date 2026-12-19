@@ -25,7 +25,7 @@ try{
   setInterval(()=>syncAutoMode(false),30000);
 
   freezeStatic(room);
-  initVideo();                 /* não cria iframe nem faz rede: TV desligada */
+  initVideo();                 /* TV desligada: sem iframe, sem rede */
   resizeVideo();
   markLabelsDirty();
 
@@ -59,8 +59,9 @@ try{
   const clock=new THREE.Clock();
   let frames=0,fpsTime=0,firstFrame=false,lowFps=0;
   let ledHue=.52, ledAcc=0, clockAcc=0, panelAcc=0, tvAcc=0, execAcc=0, screenAcc=0;
-  let lastModeT=-1, lastGlow=null, shadowTick=0;
+  let lastModeT=-1, lastGlow=null, shadowTick=0, holoAcc=0;
   const NLED=ledMats.length, NKEY=keyGlowMats.length, NROB=robots.length;
+  const holoR1=holoGroup.children[1], holoR2=holoGroup.children[2];
 
   flyTo(controls.target.clone(),1,700);
   setTimeout(hideLoader,1500);
@@ -72,34 +73,49 @@ try{
 
     updateCamera(dt);
 
-    /* blend dia/noite: interpola sempre, mas só reaplica luzes quando muda */
+    /* dia/noite: interpola sempre, reaplica luzes só quando muda */
     state.modeT=clamp(state.modeT+(state.modeTarget-state.modeT)*Math.min(1,dt*2.6),0,1);
     if(Math.abs(state.modeT-lastModeT)>2e-4||state.glow!==lastGlow){
       lastModeT=state.modeT; lastGlow=state.glow; applyMode();
     }
 
-    /* LEDs: ciclo de matiz lentíssimo → 8 Hz é imperceptível e 7× mais barato */
+    /* LEDs: matiz lentíssimo → 6 Hz */
     ledHue=(ledHue+dt*.02)%1;
     ledAcc+=dt;
-    if(ledAcc>=.125){
+    if(ledAcc>=.166){
       ledAcc=0;
       for(let i=0;i<NLED;i++) ledMats[i].emissive.setHSL((ledHue+i*.17)%1,.85,.6);
       for(let i=0;i<NKEY;i++) keyGlowMats[i].emissive.setHSL((ledHue+.15+i*.11)%1,.85,.55);
     }
 
-    holoGroup.rotation.y=t*.5;
-    holoGroup.children[1].rotation.z=t*.7;
-    holoGroup.children[2].rotation.z=-t*.5;
-    holoGroup.position.y=1.55+Math.sin(t*1.2)*.04;
+    /* holograma: 30 Hz é visualmente igual a 60 e metade do custo */
+    holoAcc+=dt;
+    if(holoAcc>=.033){
+      holoAcc=0;
+      holoGroup.rotation.y=t*.5;
+      holoR1.rotation.z=t*.7;
+      holoR2.rotation.z=-t*.5;
+      holoGroup.position.y=1.55+Math.sin(t*1.2)*.04;
+    }
 
     updateExecutions(dt);
     updateGroups(dt,t);
-    for(let i=0;i<NROB;i++) updateRobot(robots[i],dt,t);
-    updateLabels(dt);                    /* portão interno: só recalcula se mudou */
 
-    /* relógio de parede: 12 Hz basta para o ponteiro parecer contínuo */
+    /* robôs: andando/falando/em foco a 60 Hz; parados a 30 Hz.
+       Isso corta pela metade as atualizações de matriz da subárvore. */
+    for(let i=0;i<NROB;i++){
+      const r=robots[i];
+      r.animAcc+=dt;
+      const idle=r.mode==='home'&&state.faceView!==r&&!(r.group&&r.group.state==='chat');
+      if(idle&&r.animAcc<.0333) continue;
+      const use=r.animAcc; r.animAcc=0;
+      updateRobot(r,use,t);
+    }
+    updateLabels(dt);
+
+    /* relógio de parede: 8 Hz */
     clockAcc+=dt;
-    if(clockAcc>=.083){
+    if(clockAcc>=.125){
       clockAcc=0;
       const now=new Date();
       const sec=now.getSeconds()+now.getMilliseconds()/1000, min=now.getMinutes()+sec/60, hr=(now.getHours()%12)+min/60;
@@ -108,10 +124,10 @@ try{
       clockHands.h.rotation.z=-hr/12*TAU;
     }
 
-    /* monitores: cada job decide se o conteúdo mudou (assinatura) */
-    const mul=QUALITY[state.quality].texMul*(camera.zoom<.8?1.8:1);
+    /* monitores: 4 Hz de varredura + assinatura por job */
+    const mul=QUALITY[state.quality].texMul*(camera.zoom<.8?2:1);
     screenAcc+=dt;
-    if(screenAcc>=.2){
+    if(screenAcc>=.25){
       const step=screenAcc; screenAcc=0;
       for(let i=0;i<screenJobs.length;i++){
         const j=screenJobs[i]; j.acc+=step;
@@ -121,21 +137,21 @@ try{
         j.fn(t);
       }
     }
-    /* telão e TV: só quando visíveis; drawPanel ainda filtra por assinatura */
     panelAcc+=dt;
-    if(panelAcc>=.4*mul){ panelAcc=0; if(panelVisible()) drawPanel(t); }
+    if(panelAcc>=.5*mul){ panelAcc=0; if(panelVisible()) drawPanel(t); }
     tvAcc+=dt;
-    const tvEvery=videoState.on?.5:1.2;
+    const tvEvery=videoState.on?.5:1.5;
     if(tvAcc>=tvEvery*mul){ tvAcc=0; if(tvVisible()) drawTV(t); }
 
     execAcc+=dt; if(execAcc>=1){ execAcc=0; renderExecs(); }
 
-    /* sombras: só quando há movimento; parado, 2×/s */
+    /* sombras: só com movimento; parado, 1×/s */
     if(renderer.shadowMap.enabled){
       shadowTick++;
       let moving=false;
-      for(let i=0;i<NROB;i++){ const r=robots[i]; if(r.mode!=='home'||r.poseT>.02&&r.poseT<.98){ moving=true; break; } }
-      const every=moving?QUALITY[state.quality].shadowEvery:30;
+      for(let i=0;i<NROB;i++){ const r=robots[i];
+        if(r.mode!=='home'||(r.poseT>.02&&r.poseT<.98)){ moving=true; break; } }
+      const every=moving?QUALITY[state.quality].shadowEvery:60;
       if(shadowTick%every===0) renderer.shadowMap.needsUpdate=true;
     }
 

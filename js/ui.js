@@ -4,7 +4,7 @@ import { renderer, camera, controls, state, stats, reduced,
 import { $, toast, hhmmss, ddmmyyyy, desde } from './utils.js';
 import { AGENTES, EQUIPES, STATION_COUNT, EXEC_SOURCE } from './config.js';
 import { robots, robotsGroup, markLabelsDirty } from './robos.js';
-import { frameScene, flyTo } from './camera.js';
+import { frameScene, flyTo, setPanIntent, clearPanIntent } from './camera.js';
 import { applyQuality, setShadows, renderFrame } from './postfx.js';
 import { setMode, setAutoMode, cycleMode } from './luz.js';
 import { holoMat } from './moveis.js';
@@ -38,6 +38,20 @@ bindRange('rngScreens','valScreens',v=>Math.round(v*100)+'%',v=>{
   state.screens=v; screenMats.forEach(m=>m.color.setScalar(v)); });
 bindRange('rngSpeed','valSpeed',v=>Math.round(v*100)+'%',v=>state.speed=v);
 if(reduced){ $('rngSpeed').value=.6; $('rngSpeed').dispatchEvent(new Event('input')); }
+
+/* ---------- D-pad da tela: mesma direção das teclas e do arrastar ---------- */
+['up','down','left','right'].forEach(dir=>{
+  const b=$('pad-'+dir); if(!b) return;
+  const on=e=>{ e.preventDefault(); setPanIntent(dir,true); b.classList.add('on'); };
+  const off=()=>{ setPanIntent(dir,false); b.classList.remove('on'); };
+  b.addEventListener('pointerdown',on);
+  b.addEventListener('pointerup',off);
+  b.addEventListener('pointerleave',off);
+  b.addEventListener('pointercancel',off);
+  b.addEventListener('contextmenu',e=>e.preventDefault());
+});
+addEventListener('pointerup',()=>{ clearPanIntent();
+  ['up','down','left','right'].forEach(d=>{ const b=$('pad-'+d); if(b) b.classList.remove('on'); }); });
 
 $('segAuto').onclick=()=>{ setAutoMode(); toast('Ciclo automático pelo relógio 🕒'); };
 $('segDia').onclick=()=>{ setMode(false); toast('Dia forçado ☀ · clique Auto para voltar'); };
@@ -146,9 +160,7 @@ addEventListener('keydown',e=>{
   if(k==='o'){ $('tglOrbit').checked=!$('tglOrbit').checked; $('tglOrbit').dispatchEvent(new Event('change')); }
 });
 
-/* =====================================================================
-   ROSTER — estado vem das execuções reais.
-===================================================================== */
+/* ---------- roster + legenda ---------- */
 const rosterEl=$('roster');
 const rosterDots=new Map();
 AGENTES.forEach(a=>{
@@ -214,14 +226,12 @@ function paintCardTask(a){
   } else { prog.style.display='none'; $('cardProgFill').style.width='0'; }
 }
 
-/* =====================================================================
-   LISTA DE EXECUÇÕES — nós criados uma vez, só o que muda é escrito.
-===================================================================== */
+/* ---------- lista de execuções: patch pontual, sem piscar ---------- */
 const execList=$('execList');
 const execEmpty=$('execEmpty');
 const execNodes=new Map();
 const lastCounts={andamento:-1,fila:-1,concluida:-1};
-let lastStamp='', lastEmpty='';
+let lastStamp='', lastEmpty='', lastVer=-1, lastSec=-1;
 function createExecNode(e){
   const li=document.createElement('li');
   li.className='exe enter '+e.estado;
@@ -281,11 +291,10 @@ function paintEmpty(){
   else html=`<h3>Nenhuma execução agora</h3><p><code>${EXEC_SOURCE}</code> não tem itens no momento.<br>A lista aparece quando houver tarefa real.</p>`;
   if(html!==lastEmpty){ execEmpty.innerHTML=html; lastEmpty=html; }
 }
-let lastVer=-1, lastSec=-1;
 export function renderExecs(){
   const sec=Math.floor(Date.now()/1000);
   const ver=execStore.loadedAt||0;
-  if(ver===lastVer&&sec===lastSec) return;      /* nada mudou: zero trabalho de DOM */
+  if(ver===lastVer&&sec===lastSec) return;
   lastVer=ver; lastSec=sec;
   const c=execCounts();
   if(c.andamento!==lastCounts.andamento){ $('stExec').textContent=c.andamento; lastCounts.andamento=c.andamento; }
@@ -342,7 +351,7 @@ renderer.domElement.addEventListener('pointerup',e=>{
 });
 renderer.domElement.addEventListener('pointermove',e=>{
   if(e.pointerType==='touch') return;
-  const now=performance.now(); if(now-hoverThrottle<130) return; hoverThrottle=now;
+  const now=performance.now(); if(now-hoverThrottle<140) return; hoverThrottle=now;
   const aid=pick(e.clientX,e.clientY);
   const h=aid?robots.find(r=>r.a.id===aid):null;
   if(h!==lastHover){ lastHover=h; state.hovered=h; markLabelsDirty(); }

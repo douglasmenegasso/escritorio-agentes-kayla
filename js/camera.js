@@ -12,19 +12,22 @@ const _fr=new THREE.Vector3(),_fu=new THREE.Vector3(),_fv=new THREE.Vector3(),_p
 const axisX=new THREE.Vector3(), axisY=new THREE.Vector3(), mv=new THREE.Vector3();
 let interacting=false;
 const keys=new Set();
+/* intenção do D-pad da tela: mesma convenção das teclas e do arrastar */
+const pad={x:0,y:0};
 
 /* =====================================================================
-   MOUSE — arrastar MOVE o escritório (mesmo sentido das setas).
-   Botão direito (ou Shift + arrastar) gira 360°. Roda dá zoom.
+   CONVENÇÃO ÚNICA DE MOVIMENTO
+   O CONTEÚDO segue a entrada: para cima → cena sobe; para baixo → desce;
+   esquerda → vai para a esquerda; direita → vai para a direita.
+   Câmera anda no sentido oposto ao conteúdo (igual ao pan do OrbitControls).
+   Teclas, setas, D-pad da tela e arrastar passam todos por aqui.
 ===================================================================== */
 controls.mouseButtons={ LEFT:THREE.MOUSE.PAN, MIDDLE:THREE.MOUSE.DOLLY, RIGHT:THREE.MOUSE.ROTATE };
 controls.touches={ ONE:THREE.TOUCH.PAN, TWO:THREE.TOUCH.DOLLY_ROTATE };
-function leftMode(rotate){
-  controls.mouseButtons.LEFT = rotate ? THREE.MOUSE.ROTATE : THREE.MOUSE.PAN;
-}
+function leftMode(rotate){ controls.mouseButtons.LEFT = rotate ? THREE.MOUSE.ROTATE : THREE.MOUSE.PAN; }
 addEventListener('keydown',e=>{ if(e.key==='Shift') leftMode(true); });
 addEventListener('keyup',e=>{ if(e.key==='Shift') leftMode(false); });
-addEventListener('blur',()=>{ leftMode(false); keys.clear(); });
+addEventListener('blur',()=>{ leftMode(false); keys.clear(); pad.x=0; pad.y=0; });
 
 controls.addEventListener('start',()=>{ state.tween=null; interacting=true; });
 controls.addEventListener('end',()=>{ interacting=false; });
@@ -37,6 +40,16 @@ addEventListener('keydown',e=>{
 });
 addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));
 
+/* D-pad da tela: dir = left|right|up|down, on = pressionado */
+export function setPanIntent(dir,on){
+  const v=on?1:0;
+  if(dir==='left') pad.x=-v;
+  else if(dir==='right') pad.x=v;
+  else if(dir==='up') pad.y=v;
+  else if(dir==='down') pad.y=-v;
+}
+export function clearPanIntent(){ pad.x=0; pad.y=0; }
+
 export function orientFor(a){
   if(a>=1.45) return {az:Math.PI/4,      el:27*Math.PI/180, key:0};
   if(a>=1.05) return {az:52*Math.PI/180, el:33*Math.PI/180, key:1};
@@ -48,9 +61,11 @@ function measure(){
   const e=camera.matrixWorld.elements;
   _fr.set(e[0],e[1],e[2]); _fu.set(e[4],e[5],e[6]);
   let minX=1e9,maxX=-1e9,minY=1e9,maxY=-1e9;
-  FRAME_PTS.forEach(p=>{ _fv.copy(p).sub(controls.target);
+  for(let i=0;i<FRAME_PTS.length;i++){
+    _fv.copy(FRAME_PTS[i]).sub(controls.target);
     const x=_fv.dot(_fr),y=_fv.dot(_fu);
-    if(x<minX)minX=x; if(x>maxX)maxX=x; if(y<minY)minY=y; if(y>maxY)maxY=y; });
+    if(x<minX)minX=x; if(x>maxX)maxX=x; if(y<minY)minY=y; if(y>maxY)maxY=y;
+  }
   return {minX,maxX,minY,maxY};
 }
 function applyFrustum(m,a){
@@ -94,38 +109,34 @@ export function updateCamera(dt){
   if(state.faceView&&camera.zoom<2.2&&!state.tween) state.faceView=null;
   if(state.selected&&!state.tween){
     const r=state.selected, close=camera.zoom>3;
-    if(close||state.faceView===r||(r.mode!=='home'&&r.mode!=='patrol')){
+    if(close||state.faceView===r||r.mode!=='home'){
       const p=new THREE.Vector3();
       if(close){ r.head.getWorldPosition(p); p.y+=.05; } else { r.root.getWorldPosition(p); p.y+=1.0; }
       controls.target.lerp(p,Math.min(1,dt*3));
     }
   }
 
-  /* =====================================================================
-     TECLADO — o escritório segue a seta, exatamente como no arrastar.
-     usamos os eixos reais da câmera (mesmos do pan do OrbitControls):
-     seta direita  -> conteúdo vai para a direita  -> câmera anda para -X
-     seta esquerda -> conteúdo vai para a esquerda -> câmera anda para +X
-     seta cima     -> conteúdo sobe                -> câmera anda para -Y
-     seta baixo    -> conteúdo desce               -> câmera anda para +Y
-  ===================================================================== */
-  if(keys.size){
+  /* ---- entrada unificada: teclado + setas + D-pad, mesma direção ---- */
+  let ix=pad.x, iy=pad.y;
+  if(keys.has('d')||keys.has('arrowright')) ix+=1;
+  if(keys.has('a')||keys.has('arrowleft'))  ix-=1;
+  if(keys.has('w')||keys.has('arrowup'))    iy+=1;
+  if(keys.has('s')||keys.has('arrowdown'))  iy-=1;
+  ix=clamp(ix,-1,1); iy=clamp(iy,-1,1);
+  const vert=(keys.has('q')?1:0)-(keys.has('z')?1:0);
+  if(ix||iy||vert){
     const e=camera.matrixWorld.elements;
     axisX.set(e[0],e[1],e[2]).normalize();
     axisY.set(e[4],e[5],e[6]).normalize();
     const sp=(state.frustum/camera.zoom)*1.6*state.flySpeed*dt;
     mv.set(0,0,0);
-    if(keys.has('d')||keys.has('arrowright')) mv.addScaledVector(axisX,-sp);
-    if(keys.has('a')||keys.has('arrowleft'))  mv.addScaledVector(axisX, sp);
-    if(keys.has('w')||keys.has('arrowup'))    mv.addScaledVector(axisY,-sp);
-    if(keys.has('s')||keys.has('arrowdown'))  mv.addScaledVector(axisY, sp);
-    if(keys.has('q')) mv.y+=sp;   /* altitude da câmera */
-    if(keys.has('z')) mv.y-=sp;
-    if(mv.lengthSq()>0){
-      state.tween=null;
-      camera.position.add(mv); controls.target.add(mv);
-      if(controls.target.y<.15){ const d=.15-controls.target.y; controls.target.y+=d; camera.position.y+=d; }
-    }
+    /* conteúdo segue a entrada ⇒ câmera anda no sentido oposto */
+    if(ix) mv.addScaledVector(axisX,-ix*sp);
+    if(iy) mv.addScaledVector(axisY,-iy*sp);
+    if(vert) mv.y-=vert*sp;          /* Q: cena sobe · Z: cena desce */
+    state.tween=null;
+    camera.position.add(mv); controls.target.add(mv);
+    if(controls.target.y<.15){ const d=.15-controls.target.y; controls.target.y+=d; camera.position.y+=d; }
   }
 
   controls.autoRotate=state.orbit&&!interacting&&!state.tween&&!state.faceView;
