@@ -35,16 +35,23 @@
 <aside id="execPanel">
   <header>
     <span class="pulse"></span>
-    <h2>EXECUÇÕES AGORA</h2>
+    <h2>EXECUÇÕES REAIS</h2>
+    <button class="mini-btn" id="btnExecRefresh" title="Reler execucoes.json">↻ Reler</button>
     <button class="mini-btn" id="btnExecCollapse" title="Recolher lista">Recolher ⟨</button>
   </header>
   <div id="execStats">
-    <span class="estat exec"><b id="stExec">0</b> executando</span>
+    <span class="estat exec"><b id="stExec">0</b> em andamento</span>
     <span class="estat fila"><b id="stFila">0</b> na fila</span>
     <span class="estat ok"><b id="stOk">0</b> concluídas</span>
   </div>
-  <div id="execScroll"><ul id="execList"></ul></div>
-  <footer id="execFoot">Atualizado <span id="execStamp">--:--:--</span> · horário do seu sistema</footer>
+  <div id="execScroll">
+    <ul id="execList"></ul>
+    <div id="execEmpty" class="exec-empty"></div>
+  </div>
+  <footer id="execFoot">
+    <span id="execSource">fonte execucoes.json</span>
+    <span>lido às <span id="execStamp">--:--:--</span> · horário do seu sistema</span>
+  </footer>
 </aside>
 
 <aside id="panel">
@@ -100,7 +107,7 @@
     </div>
     <div class="sec">
       <div class="sec-title">Agentes · <span id="agentCount">16</span> online 24/7</div>
-      <div class="sec-sub">Clique para focar · depois “Ver o rosto”</div>
+      <div class="sec-sub">Ponto de estado = execução real · clique para focar</div>
       <ul id="roster"></ul>
     </div>
   </div>
@@ -116,8 +123,8 @@
   </div>
   <div class="statusline"><span class="dot" id="cardStatusDot"></span><span id="cardStatusText">—</span></div>
   <div id="cardTask">—</div>
-  <div class="prog">
-    <div class="lbl"><span>PROGRESSO DA TAREFA</span><span id="cardProgVal">0%</span></div>
+  <div class="prog" id="cardProg">
+    <div class="lbl"><span>PROGRESSO INFORMADO</span><span id="cardProgVal">0%</span></div>
     <div class="bar"><div id="cardProgFill"></div></div>
   </div>
   <button class="btn" id="btnFace">👁 Ver o rosto de perto&nbsp; <small style="opacity:.7">(F)</small></button>
@@ -157,7 +164,7 @@
 
 <div id="errbox"><div class="inner">
   <h3>Não foi possível iniciar a cena 3D</h3>
-  <p>Seu navegador precisa de WebGL habilitado (Chrome, Edge ou Firefox atualizados). Verifique também a conexão — o Three.js não carregou (CDN bloqueado) ou o navegador não suportou WebGL.</p>
+  <p>Seu navegador precisa de WebGL habilitado (Chrome, Edge ou Firefox atualizados). Verifique também a conexão — o Three.js carrega via CDN.</p>
   <code id="errmsg"></code>
   <button class="btn btn-primary" onclick="location.reload()">Tentar novamente</button>
 </div></div>

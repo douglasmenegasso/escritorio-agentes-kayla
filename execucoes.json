@@ -1,0 +1,29 @@
+{
+  "_leiame": "Fonte única da lista de Execuções. Editado pelo Bambino. A página lê este arquivo e deriva lista e contadores dele — nada é inventado. Campos aceitos por item: agente (string ou null), tarefa (string, obrigatório), estado (string), inicio (ISO 8601, epoch ms, ou null), progresso (número 0–100, opcional), fim (opcional). Omita ou use null no que não for conhecido: a interface não mostra horário nem percentual sem dado real. Estados reconhecidos: em andamento, na fila, concluída, falhou, pausada.",
+  "execucoes": [
+    {
+      "agente": "Bambino",
+      "tarefa": "publicando correção da TV e execuções reais",
+      "estado": "em andamento",
+      "inicio": null
+    },
+    {
+      "agente": "Grok",
+      "tarefa": "radar de promoções de notebooks",
+      "estado": "em andamento",
+      "inicio": null
+    },
+    {
+      "agente": null,
+      "tarefa": "pesquisa de notebooks KaBuM/Magalu",
+      "estado": "concluída",
+      "inicio": null
+    },
+    {
+      "agente": null,
+      "tarefa": "pesquisa de notebooks lojas oficiais",
+      "estado": "concluída",
+      "inicio": null
+    }
+  ]
+}
