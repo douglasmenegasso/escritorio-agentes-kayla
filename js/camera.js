@@ -1,0 +1,90 @@
+import * as THREE from 'three';
+import { camera, controls, state } from './core.js';
+import { clamp, lerp, ease } from './utils.js';
+
+const FRAME_PTS=[
+  [-11.85,-.36,-8.85],[11.85,-.36,-8.85],[-11.85,-.36,8.85],[11.85,-.36,8.85],
+  [-11.32,6.10,-8.32],[11.32,6.10,-8.32],[-11.32,6.10,8.32],
+  [-8.6,6.40,1.0],[-4.5,6.40,-4.6],[5.6,6.40,1.6],[-5.2,6.40,5.2]
+].map(p=>new THREE.Vector3(...p));
+
+const _fr=new THREE.Vector3(),_fu=new THREE.Vector3(),_fv=new THREE.Vector3(),_pan=new THREE.Vector3();
+const UP=new THREE.Vector3(0,1,0), offV=new THREE.Vector3();
+let interacting=false, driftDir=1;
+
+controls.addEventListener('start',()=>{ state.tween=null; interacting=true; });
+controls.addEventListener('end',()=>{ interacting=false; });
+
+export function orientFor(a){
+  if(a>=1.45) return {az:Math.PI/4,      el:27*Math.PI/180, key:0};
+  if(a>=1.05) return {az:52*Math.PI/180, el:33*Math.PI/180, key:1};
+  if(a>=.75)  return {az:66*Math.PI/180, el:44*Math.PI/180, key:2};
+  return          {az:84*Math.PI/180, el:58*Math.PI/180, key:3};
+}
+function measure(){
+  camera.updateMatrixWorld();
+  const e=camera.matrixWorld.elements;
+  _fr.set(e[0],e[1],e[2]); _fu.set(e[4],e[5],e[6]);
+  let minX=1e9,maxX=-1e9,minY=1e9,maxY=-1e9;
+  FRAME_PTS.forEach(p=>{ _fv.copy(p).sub(controls.target);
+    const x=_fv.dot(_fr),y=_fv.dot(_fu);
+    if(x<minX)minX=x; if(x>maxX)maxX=x; if(y<minY)minY=y; if(y>maxY)maxY=y; });
+  return {minX,maxX,minY,maxY};
+}
+function applyFrustum(m,a){
+  const padW=a<.95?.95:1.02, padH=1.02;
+  const halfW=(m.maxX-m.minX)/2*padW, halfH=(m.maxY-m.minY)/2*padH;
+  state.frustum=Math.max(halfH,halfW/a);
+  camera.left=-state.frustum*a; camera.right=state.frustum*a;
+  camera.top=state.frustum; camera.bottom=-state.frustum;
+  camera.updateProjectionMatrix();
+}
+export function frameScene(recenter){
+  const a=innerWidth/innerHeight, o=orientFor(a);
+  state.orientKey=o.key; state.baseAz=o.az;
+  const dir=new THREE.Vector3(Math.sin(o.az)*Math.cos(o.el),Math.sin(o.el),Math.cos(o.az)*Math.cos(o.el));
+  const tgt=recenter?new THREE.Vector3(0,1.7,0):controls.target.clone();
+  controls.target.copy(tgt);
+  camera.position.copy(tgt).addScaledVector(dir,48);
+  camera.up.set(0,1,0); camera.lookAt(tgt); camera.updateMatrixWorld();
+  let m=measure();
+  if(recenter){
+    _pan.copy(_fr).multiplyScalar((m.minX+m.maxX)/2).addScaledVector(_fu,(m.minY+m.maxY)/2);
+    camera.position.add(_pan); controls.target.add(_pan);
+    m=measure();
+  }
+  applyFrustum(m,a);
+  controls.update();
+}
+export function refit(){ applyFrustum(measure(),innerWidth/innerHeight); }
+export function flyTo(target,zoom,dur=900){
+  state.tween={t0:performance.now(),dur,fromT:controls.target.clone(),toT:target.clone(),fromZ:camera.zoom,toZ:zoom};
+}
+
+/* atualização de câmera do loop único */
+export function updateCamera(dt){
+  if(state.tween){ const tw=state.tween;
+    const k=clamp((performance.now()-tw.t0)/tw.dur,0,1), e=ease(k);
+    controls.target.lerpVectors(tw.fromT,tw.toT,e);
+    camera.zoom=lerp(tw.fromZ,tw.toZ,e); camera.updateProjectionMatrix();
+    if(!state.zoomHeld&&state.zoomSync) state.zoomSync();
+    if(k>=1) state.tween=null;
+  }
+  if(state.faceView&&camera.zoom<2.2&&!state.tween) state.faceView=null;
+  if(state.selected&&!state.tween){
+    const r=state.selected, close=camera.zoom>3;
+    if(close||state.faceView===r||(r.mode!=='home'&&r.mode!=='patrol')){
+      const p=new THREE.Vector3();
+      if(close){ r.head.getWorldPosition(p); p.y+=.05; } else { r.root.getWorldPosition(p); p.y+=1.0; }
+      controls.target.lerp(p,Math.min(1,dt*2.2));
+    }
+  }
+  if(state.orbit&&!interacting&&!state.tween&&!state.faceView){
+    const az=controls.getAzimuthalAngle();
+    const lo=Math.max(.12,state.baseAz-.28), hi=Math.min(1.46,state.baseAz+.28);
+    if(az>hi) driftDir=-1; else if(az<lo) driftDir=1;
+    offV.copy(camera.position).sub(controls.target).applyAxisAngle(UP,driftDir*dt*state.orbitSpeed*.05);
+    camera.position.copy(controls.target).add(offV);
+  }
+  controls.update();
+}

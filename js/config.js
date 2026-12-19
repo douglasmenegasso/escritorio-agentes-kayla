@@ -1,0 +1,74 @@
+/* =====================================================================
+   ★ CONSTANTE EDITÁVEL — PAINEL KAYLA (telão da parede)
+   Mexa só aqui: o telão 3D inteiro se redesenha sozinho.
+===================================================================== */
+export const PAINEL_KAYLA = {
+  atualizadoEm : '16/12/2026 21:12',
+  receita      : 'R$ 259,70',
+  site         : { atual: 1, meta: 279 },
+  app          : { atual: 6, meta: 626 },
+  cadastros    : { atual: 0, meta: 7   },
+  planosAtivos : 2,
+  grafico      : [3, 6, 5, 9, 8, 13, 11, 17, 15, 21, 19, 26],
+  periodo      : '05/12 → 16/12',
+  eixoX        : ['05/12','10/12','16/12'],
+  rodape       : 'kayla.app.br'
+};
+
+export const EQUIPES = {
+  kayla:     { nome:'Kayla',        cor:'#f5b942' },
+  djc:       { nome:'DJC Notícias', cor:'#4f8df9' },
+  conselho:  { nome:'Conselho',     cor:'#9d7bff' },
+  sentinela: { nome:'Sentinela',    cor:'#93a0b4' }
+};
+
+export const STATUS = {
+  ativo:      { txt:'Ativo',      cor:'#34d399' },
+  analisando: { txt:'Analisando', cor:'#60a5fa' },
+  espera:     { txt:'Em espera',  cor:'#fbbf24' }
+};
+
+export const AGENTES = [
+  { id:'bambino', nome:'Bambino',        cargo:'Diretor de Operações',      equipe:'kayla', cor:0xd0343f, reator:0xff2a1a, visor:0xffb27a, pose:'desk', pos:[-7.6,-5.15], rot:Math.PI, status:'ativo',      prog:72, tarefa:'Coordenando a operação Kayla e priorizando a fila de tarefas do dia.' },
+  { id:'qwen',    nome:'Qwen',           cargo:'Engenheiro Principal',      equipe:'kayla', cor:0x7c5cff, visor:0xb9a6ff, pose:'desk', pos:[-4.6,-5.15], rot:Math.PI, status:'ativo',      prog:58, tarefa:'Refatorando o checkout do PWA e revisando as Edge Functions do Supabase.' },
+  { id:'atend',   nome:'Atendimento',    cargo:'Suporte ao Cliente',        equipe:'kayla', cor:0xff5c8a, visor:0xffa8c4, pose:'desk', pos:[-1.6,-5.15], rot:Math.PI, status:'ativo',      prog:83, tarefa:'Respondendo tickets do WhatsApp e registrando feedbacks dos lojistas.' },
+  { id:'verif',   nome:'Verificação',    cargo:'Auditor de Qualidade',      equipe:'kayla', cor:0x4ade80, visor:0x9ff5b8, pose:'desk', pos:[ 1.4,-5.15], rot:Math.PI, status:'analisando', prog:37, tarefa:'Auditando pagamentos do Mercado Pago e conferindo os planos ativos.' },
+  { id:'editor',  nome:'Editor',         cargo:'Editor-Chefe',              equipe:'djc',   cor:0xfb923c, visor:0xffc38a, pose:'desk', pos:[ 5.65,-5.15],rot:Math.PI, status:'ativo',      prog:77, tarefa:'Revisando a manchete principal e fechando a edição da noite.' },
+  { id:'design',  nome:'Designer',       cargo:'Diretor de Arte',           equipe:'djc',   cor:0x22d3ee, visor:0x8fe8f5, pose:'desk', pos:[ 7.55,-5.15],rot:Math.PI, status:'espera',     prog:23, tarefa:'Ajustando a paleta da capa enquanto aguarda a aprovação do editor.' },
+  { id:'nano',    nome:'Nano Banana',    cargo:'Diretor de Criação',        equipe:'kayla', cor:0xf2b705, visor:0xffd166, pose:'desk', pos:[-9.15,-0.2], rot:-Math.PI/2, status:'ativo',   prog:41, tarefa:'Gerando os criativos do lançamento e testando variações de arte.' },
+  { id:'pesq',    nome:'Pesquisador',    cargo:'Analista de Pesquisa',      equipe:'kayla', cor:0x2dd4bf, visor:0x7ff0e0, pose:'desk', pos:[-9.15, 2.2], rot:-Math.PI/2, status:'analisando',prog:66, tarefa:'Mapeando concorrentes do consignado e resumindo oportunidades.' },
+  { id:'pdjc',    nome:'Pesquisador DJC',cargo:'Repórter de Dados',         equipe:'djc',   cor:0x3f8ef7, visor:0x8fc4ff, pose:'point',pos:[ 7.5,-3.0],  rot:Math.PI, status:'ativo',      prog:54, tarefa:'Coletando pautas do dia e checando fontes para o boletim das 21h.' },
+  { id:'claude',  nome:'Claude',         cargo:'Conselheiro de Arquitetura',equipe:'conselho', cor:0xd97757, visor:0xffc0a3, pose:'meet', status:'analisando', prog:61, tarefa:'Revisando a arquitetura multi-cliente do AutoMail e os riscos de migração.' },
+  { id:'chatgpt', nome:'ChatGPT',        cargo:'Conselheiro de Estratégia', equipe:'conselho', cor:0x10a37f, visor:0x7ff0c4, pose:'meet', status:'espera',     prog:18, tarefa:'Simulando cenários de preço para o plano acompanhado da Kayla.' },
+  { id:'grok',    nome:'Grok',           cargo:'Conselheiro de Tendências', equipe:'conselho', cor:0xe6e9ef, visor:0xd8e6ff, pose:'meet', status:'ativo',      prog:88, tarefa:'Monitorando tendências em tempo real e sinalizando pautas quentes.' },
+  { id:'gemini',  nome:'Gemini',         cargo:'Conselheiro Multimodal',    equipe:'conselho', cor:0x4285f4, visor:0x9dc0ff, pose:'meet', status:'analisando', prog:49, tarefa:'Cruzando imagens dos criativos com métricas de conversão.' },
+  { id:'deepseek',nome:'DeepSeek',       cargo:'Conselheiro de Custos',     equipe:'conselho', cor:0x5b6cff, visor:0xa8b4ff, pose:'meet', status:'espera',     prog:32, tarefa:'Otimizando rotinas de custo de API e mensagens do WhatsApp.' },
+  { id:'kimi',    nome:'Kimi',           cargo:'Conselheiro de Documentos', equipe:'conselho', cor:0x9d7bff, visor:0xcdb6ff, pose:'meet', status:'espera',     prog:27, tarefa:'Lendo contratos longos das lojas parceiras e extraindo cláusulas.' },
+  { id:'manus',   nome:'Manus',          cargo:'Conselheiro de Execução',   equipe:'conselho', cor:0xff7847, visor:0xffb59a, pose:'meet', status:'ativo',      prog:69, tarefa:'Executando tarefas em segundo plano e reportando conclusões.' },
+  { id:'sentinela',nome:'Sentinela',     cargo:'Guarda Noturno',            equipe:'sentinela', cor:0x39445c, visor:0xffd166, pose:'guard', pos:[0.6,7.0], rot:Math.PI/2, status:'ativo', prog:95, tarefa:'Ronda noturna do perímetro com a lanterna. De dia ela fica guardada no coldre, desligada.' }
+];
+
+/* assentos do Conselho ao redor da mesa elíptica */
+{
+  const meets = AGENTES.filter(a=>a.pose==='meet');
+  meets.forEach((a,i)=>{
+    const ang = (90 + i*(360/7)) * Math.PI/180;
+    const x = 5.6 + 3.45*Math.cos(ang), z = 1.6 + 2.1*Math.sin(ang);
+    a.pos=[x,z]; a.rot=Math.atan2(5.6-x,1.6-z);
+  });
+}
+
+/* =====================================================================
+   ESTAÇÕES — declaradas ANTES das telas (evita uso antes de inicializar).
+   texKeyL / texKeyR são chaves resolvidas em js/telas.js
+===================================================================== */
+export const WORKSTATIONS=[
+  {x:-7.6,z:-6.2,w:2.6,d:1.25,accent:0xff5a4e,led:0x22d3ee,texKeyL:'bambino',texKeyR:'core',prop:'headset',plate:{txt:'BAMBINO',cor:'#f5b942'}},
+  {x:-4.6,z:-6.2,w:2.6,d:1.25,accent:0x7c5cff,led:0xe879f9,texKeyL:'qwen',texKeyR:'term',prop:'mug',plate:{txt:'QWEN',cor:'#f5b942'}},
+  {x:-1.6,z:-6.2,w:2.6,d:1.25,accent:0xff5c8a,led:0x34d399,texKeyL:'atend',texKeyR:'metrics',prop:'mug',plate:{txt:'ATENDIMENTO',cor:'#f5b942'}},
+  {x:1.4,z:-6.2,w:2.6,d:1.25,accent:0x4ade80,led:0x60a5fa,texKeyL:'verif',texKeyR:'chart',prop:'papers',plate:{txt:'VERIFICAÇÃO',cor:'#f5b942'}},
+  {x:6.6,z:-6.2,w:3.8,d:1.25,accent:0x4f8df9,led:0x4f8df9,texKeyL:'editor',texKeyR:'design',seats:2,flat:true,prop:'papers',plate:{txt:'DJC · REDAÇÃO',cor:'#4f8df9'}},
+  {x:-10.15,z:-0.2,ry:Math.PI/2,w:2.4,d:1.2,accent:0xf2b705,led:0xf5b942,texKeyL:'nano',texKeyR:'chart',prop:'mug',plate:{txt:'NANO BANANA',cor:'#f5b942'}},
+  {x:-10.15,z:2.2,ry:Math.PI/2,w:2.4,d:1.2,accent:0x2dd4bf,led:0x22d3ee,texKeyL:'pesq',texKeyR:'core',prop:'plant',plate:{txt:'PESQUISADOR',cor:'#f5b942'}},
+];
+export const STATION_COUNT=WORKSTATIONS.reduce((s,w)=>s+(w.seats||1),0);
