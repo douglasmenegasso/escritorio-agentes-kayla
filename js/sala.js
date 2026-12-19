@@ -370,17 +370,20 @@ export function drawTV(t){
 }
 
 /* =====================================================================
-   VÍDEO — desligado por padrão; iframe SÓ ao ligar e DESTRUÍDO ao
-   desligar (nada de player residual consumindo CPU depois de off).
+   VÍDEO — desligado por padrão.
+   O player é 640×360 (não 1280×720): 4× menos pixels para decodificar
+   e compor. A matriz só é reescrita a 20 Hz, não a cada frame.
+   Ao desligar: stopVideo → about:blank → remoção ADIADA até o blank
+   carregar, para o documento antigo (com o player) ser mesmo destruído.
 ===================================================================== */
 export const videoState={
   on:false, ready:false, muted:true, busy:false, live:false, confirmed:false,
   channelName:'', handle:'', videoId:'', title:'', published:'',
   url:'', status:'TV desligada', warn:'', onUpdate:null
 };
-const FRAME_W=1280, FRAME_H=720;
+const FRAME_W=640, FRAME_H=360;
 let layer=null, frameEl=null, iframe=null;
-let lastSig='', lastHandle='', token=0;
+let lastSig='', lastHandle='', token=0, lastPlace=0;
 let revealT=0, hardT=0, loadT=0;
 let queue=[], qi=0, errStreak=0, currentCh=null;
 const _tl=new THREE.Vector3(), _tr=new THREE.Vector3(), _bl=new THREE.Vector3(), _cam=new THREE.Vector3();
@@ -392,8 +395,10 @@ function uploadsEmbed(ch){
            'playsinline=1','enablejsapi=1','loop=1'];
   if(location.protocol==='http:'||location.protocol==='https:')
     q.push('origin='+encodeURIComponent(location.origin));
-  return 'https://www.youtube.com/embed/videoseries?list='+uploadsList(ch)+'&'+q.join('&');
+  return 'https://www.youtube.com/embed/'+videoIdPlaceholder(ch)+'?'+q.join('&');
 }
+/* playlist de uploads direto no embed (sem RSS, sem proxy) */
+function videoIdPlaceholder(ch){ return 'videoseries?list='+uploadsList(ch); }
 function channelOrder(){
   const arr=TECH_CHANNELS.slice();
   for(let i=arr.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); const t=arr[i]; arr[i]=arr[j]; arr[j]=t; }
@@ -415,10 +420,11 @@ function armReveal(){
   revealT=setTimeout(markLive,4000);
   hardT=setTimeout(markLive,10000);
 }
-function ytCommand(func,args){
-  if(!iframe||!iframe.contentWindow) return;
-  try{ iframe.contentWindow.postMessage(JSON.stringify({event:'command',func,args:args||[]}),'*'); }catch(_){}
+function cmd(f,func,args){
+  if(!f||!f.contentWindow) return;
+  try{ f.contentWindow.postMessage(JSON.stringify({event:'command',func,args:args||[]}),'*'); }catch(_){}
 }
+function ytCommand(func,args){ cmd(iframe,func,args); }
 function onPlayerMessage(ev){
   if(!iframe||ev.source!==iframe.contentWindow) return;
   let d=ev.data;
@@ -477,8 +483,7 @@ function ensurePlayer(){
   frameEl=document.createElement('div');
   frameEl.className='yt-frame';
   iframe=document.createElement('iframe');
-  iframe.setAttribute('allow','autoplay; encrypted-media; picture-in-picture; fullscreen');
-  iframe.setAttribute('allowfullscreen','');
+  iframe.setAttribute('allow','autoplay; encrypted-media; picture-in-picture');
   iframe.setAttribute('frameborder','0');
   iframe.setAttribute('referrerpolicy','strict-origin-when-cross-origin');
   iframe.setAttribute('title','Canal de tecnologia ao vivo na TV da DJC');
@@ -495,16 +500,30 @@ function ensurePlayer(){
   document.body.appendChild(layer);
   addEventListener('message',onPlayerMessage);
 }
-/* desligar remove o player de verdade: FPS volta ao normal */
+/* teardown completo: para a mídia, navega para blank e só então remove */
 function destroyPlayer(){
   clearTimers();
   removeEventListener('message',onPlayerMessage);
-  if(iframe){ try{ iframe.src='about:blank'; }catch(_){} iframe.remove(); iframe=null; }
-  if(frameEl){ frameEl.remove(); frameEl=null; }
-  if(layer){ layer.remove(); layer=null; }
+  const f=iframe, fe=frameEl, ly=layer;
+  iframe=null; frameEl=null; layer=null;
+  token++;
+  if(fe) fe.classList.remove('live');
+  if(ly) ly.style.display='none';
+  if(f){
+    cmd(f,'stopVideo'); cmd(f,'mute');
+    try{ f.removeAttribute('allow'); }catch(_){}
+    let killed=false;
+    const kill=()=>{ if(killed) return; killed=true; try{ f.remove(); }catch(_){} };
+    f.addEventListener('load',kill,{once:true});
+    try{ f.src='about:blank'; }catch(_){ kill(); }
+    setTimeout(kill,150);
+  }
+  if(fe||ly){
+    setTimeout(()=>{ try{ if(fe) fe.remove(); }catch(_){} try{ if(ly) ly.remove(); }catch(_){} },200);
+  }
   videoState.url=''; videoState.videoId=''; videoState.live=false;
   videoState.confirmed=false; videoState.busy=false;
-  lastSig='';
+  lastSig=''; lastPlace=0;
 }
 export function initVideo(){
   videoState.ready=true;
@@ -537,7 +556,7 @@ export function setVideoOn(on){
   }
   lastSig=''; notify();
 }
-export function resizeVideo(){ lastSig=''; }
+export function resizeVideo(){ lastSig=''; lastPlace=0; }
 export function openVideoExternal(){
   const u=currentCh
     ? 'https://www.youtube.com/playlist?list='+uploadsList(currentCh)
@@ -548,6 +567,9 @@ export function updateVideo(){
   if(!layer||!videoState.on||!videoState.url||document.hidden){ if(layer) layer.style.display='none'; return; }
   camera.getWorldPosition(_cam);
   if(_cam.x-TV.x<=1.2){ layer.style.display='none'; return; }
+  const now=performance.now();
+  if(now-lastPlace<50) return;      /* 20 Hz: acompanha a TV sem recompor 60×/s */
+  lastPlace=now;
   const hw=TV.w/2, hh=TV.h/2, W=innerWidth, H=innerHeight;
   _tl.set(TV.x,TV.y+hh,TV.z+hw).project(camera);
   _tr.set(TV.x,TV.y+hh,TV.z-hw).project(camera);
@@ -561,13 +583,13 @@ export function updateVideo(){
   const wpx=Math.hypot(ux,uy);
   const minX=Math.min(p0x,p1x,p2x,p2x+vx), maxX=Math.max(p0x,p1x,p2x,p2x+vx);
   const minY=Math.min(p0y,p1y,p2y,p2y+vy), maxY=Math.max(p0y,p1y,p2y,p2y+vy);
-  if(!(Math.abs(det)>1e-7&&wpx>70&&maxX>0&&minX<W&&maxY>0&&minY<H)){ layer.style.display='none'; return; }
+  if(!(Math.abs(det)>1e-7&&wpx>60&&maxX>0&&minX<W&&maxY>0&&minY<H)){ layer.style.display='none'; return; }
   layer.style.display='';
   const e=camera.matrixWorld.elements;
-  const sig=`${e[12].toFixed(3)},${e[13].toFixed(3)},${e[14].toFixed(3)},${camera.zoom.toFixed(4)},${W}x${H}`;
+  const sig=`${e[12].toFixed(2)},${e[13].toFixed(2)},${e[14].toFixed(2)},${camera.zoom.toFixed(3)},${W}x${H}`;
   if(sig===lastSig) return;
   lastSig=sig;
-  frameEl.style.transform=`matrix(${a.toFixed(6)},${b.toFixed(6)},${c.toFixed(6)},${d.toFixed(6)},${p0x.toFixed(2)},${p0y.toFixed(2)})`;
+  frameEl.style.transform=`matrix(${a.toFixed(5)},${b.toFixed(5)},${c.toFixed(5)},${d.toFixed(5)},${p0x.toFixed(1)},${p0y.toFixed(1)})`;
 }
 drawTV(0);
 

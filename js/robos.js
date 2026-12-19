@@ -79,7 +79,6 @@ const G_PAD=SPH(1,14,10), G_UP=CAP(.037,.18), G_THIGH=CAP(.049,.24), G_SHIN=CAP(
 const G_HELMET=SPH(1,20,14), G_CORE=CYL(.019,.019,.012,12), G_SLIT=BOX(.10,.014,.006);
 const G_RING=TOR(.32,.018,Math.PI*2,28);
 
-/* etiquetas menores, sem haste, canvas em cache */
 function labelSprite(a,mini){
   const W=mini?288:384, H=mini?82:146;
   const team=EQUIPES[a.equipe].cor;
@@ -459,7 +458,12 @@ export function updateRobot(r,dt,t){
   if(r.ring.visible){ const s=1+Math.sin(t*4)*.08; r.ring.scale.set(s,s,1); }
 }
 
-/* layout das etiquetas + LOD de detalhes dos robôs */
+/* =====================================================================
+   LAYOUT DAS ETIQUETAS
+   Posições calculadas ANALITICAMENTE a partir de root.position:
+   cabeça e etiqueta têm x=z=0 no espaço do robô e a raiz só gira em Y,
+   então não é preciso getWorldPosition (que forçava recomputar matrizes).
+===================================================================== */
 const _pv=new THREE.Vector3();
 const S={x:0,y:0,z:0};
 const OCC=[]; let occN=0;
@@ -528,7 +532,6 @@ function placeLabel(r,sp,sx,sy,px2w,k,avoidScreens){
   }
   return false;
 }
-/* longe, os micro-detalhes somem: −5 draw calls por robô */
 function applyLOD(r){
   const want=r.lab.screenH>72;
   if(want===r.lab.lod) return;
@@ -545,17 +548,16 @@ export function layoutLabels(){
   }
   for(let i=0;i<SCREEN_ZONES.length;i++) zoneRect(SCREEN_ZONES[i]);
   for(let i=0;i<robots.length;i++){
-    const r=robots[i];
-    r.head.getWorldPosition(_pv);
-    const s=toScreen(_pv.x,_pv.y+.08,_pv.z);
+    const r=robots[i], p=r.root.position;
+    const s=toScreen(p.x,p.y+r.hips.position.y+.65,p.z);
     if(s.z<=1) pushOcc(s.x-20*k,s.y-24*k,40*k,48*k);
   }
   if(state.labels){
     for(let i=0;i<robots.length;i++){
       const r=robots[i];
       if(!r.bubble.sp.visible) continue;
-      r.root.getWorldPosition(_pv);
-      const s=toScreen(_pv.x,_pv.y+(r.home.seated?1.56:1.78),_pv.z);
+      const p=r.root.position;
+      const s=toScreen(p.x,p.y+(r.home.seated?1.56:1.78),p.z);
       if(s.z>1) continue;
       const pw=r.bubble.sp.userData.px, sc=r.bubble.scale;
       const w=pw.w*k*sc, h=pw.h*k*sc;
@@ -570,14 +572,13 @@ export function layoutLabels(){
   }
   orderIdx.sort(cmpOrder);
   for(let oi=0;oi<orderIdx.length;oi++){
-    const r=robots[orderIdx[oi]];
-    r.root.getWorldPosition(_pv);
-    const base=toScreen(_pv.x,_pv.y+r.labelY,_pv.z);
+    const r=robots[orderIdx[oi]], p=r.root.position;
+    const base=toScreen(p.x,p.y+r.labelY,p.z);
     const sx=base.x, sy=base.y, sz=base.z;
-    const top=toScreen(_pv.x,_pv.y+r.labelY+1.0,_pv.z);
+    const top=toScreen(p.x,p.y+r.labelY+1.0,p.z);
     r.lab.screenH=Math.abs(top.y-sy);
     r.lab.sx=sx; r.lab.sy=sy;
-    r.lab.lx=r.root.position.x; r.lab.lz=r.root.position.z; r.lab.lm=r.mode;
+    r.lab.lx=p.x; r.lab.lz=p.z; r.lab.lm=r.mode;
     applyLOD(r);
     if(sz>1||sx<-90||sx>innerWidth+90||sy<64||sy>innerHeight-14) continue;
     r.lab.onScreen=true;
@@ -622,9 +623,11 @@ function relevantChange(){
   return false;
 }
 export function markLabelsDirty(){ labForce=true; }
-export function updateLabels(dt){
+/* minGap maior durante órbita/arrastar: menos recolocação por segundo */
+export function updateLabels(dt,minGap){
+  const gap=minGap||.15;
   labAcc+=dt;
-  if(labAcc<0.15&&!labForce) return;
+  if(labAcc<gap&&!labForce) return;
   const sig=stateSig();
   if(!labForce&&sig===lastSig&&!relevantChange()) return;
   labAcc=0; labForce=false; lastSig=sig;

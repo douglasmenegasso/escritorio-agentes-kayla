@@ -8,13 +8,13 @@ import { room, drawPanel, panelVisible, drawTV, tvVisible, clockHands,
 import { screenJobs, loadExecutions, updateExecutions } from './telas.js';
 import { holoGroup } from './moveis.js';
 import { robots, updateGroups, updateRobot, updateLabels, markLabelsDirty, bambino } from './robos.js';
-import { renderFrame, QUALITY, applyQuality, initialQuality } from './postfx.js';
+import { renderFrame, QUALITY, applyQuality, initialQuality,
+         setVideoLoad, recoverRenderer } from './postfx.js';
 import { applyMode, syncAutoMode } from './luz.js';
-import { frameScene, refit, orientFor, flyTo, updateCamera } from './camera.js';
+import { frameScene, refit, orientFor, flyTo, updateCamera, cameraBusy } from './camera.js';
 import { renderExecs } from './ui.js';
 
 try{
-  /* qualidade lembrada; nunca Alta por padrão */
   state.quality=initialQuality;
   $('selQuality').value=initialQuality;
   frameScene(true);
@@ -25,7 +25,6 @@ try{
   applyMode();
   setInterval(()=>syncAutoMode(false),30000);
 
-  /* colapso da sala estática: ~700 draw calls → ~40 */
   collapseStatic(room);
   freezeStatic(room);
   initVideo();
@@ -56,13 +55,14 @@ try{
     const ok=Number.isFinite(renderer.toneMappingExposure)&&renderer.toneMappingExposure>=.8&&renderer.toneMappingExposure<=1.3
       &&state.modeT>=0&&state.modeT<=1;
     if(!ok){ state.modeT=clamp(state.modeT,0,1); }
-    if(wdN>=12){ console.info('[JARVIS] autoteste 60s ok · draw calls:',renderer.info.render.calls); clearInterval(watchdog); }
+    if(wdN>=12){ console.info('[JARVIS] 60s ok · draw calls:',renderer.info.render.calls); clearInterval(watchdog); }
   },5000);
 
   const clock=new THREE.Clock();
   let frames=0,fpsTime=0,firstFrame=false,lowFps=0;
   let ledHue=.52, ledAcc=0, clockAcc=0, panelAcc=0, tvAcc=0, execAcc=0, screenAcc=0;
   let lastModeT=-1, lastGlow=-1, shadowTick=0, holoAcc=0;
+  let lastVideoOn=false, recoverAt=0;
   const NLED=ledMats.length, NKEY=keyGlowMats.length, NROB=robots.length;
   const holoR1=holoGroup.children[1], holoR2=holoGroup.children[2];
   const fpsChip=$('fpsChip'), fpsB=fpsChip.querySelector('b');
@@ -76,6 +76,17 @@ try{
     const dt=Math.min(clock.getDelta(),.1), t=clock.elapsedTime;
 
     updateCamera(dt);
+    const busy=cameraBusy();
+    const vl=!!videoState.on;
+
+    /* borda de ligar/desligar o vídeo: alivia a cena e recupera o renderer */
+    if(vl!==lastVideoOn){
+      lastVideoOn=vl;
+      setVideoLoad(vl);
+      if(!vl){ recoverRenderer(); recoverAt=t+1.2; }
+      markLabelsDirty();
+    }
+    if(recoverAt&&t>recoverAt){ recoverAt=0; recoverRenderer(); markLabelsDirty(); }
 
     state.modeT=clamp(state.modeT+(state.modeTarget-state.modeT)*Math.min(1,dt*2.6),0,1);
     const gnow=state.glow?state.glowScale:0;
@@ -92,7 +103,7 @@ try{
     }
 
     holoAcc+=dt;
-    if(holoAcc>=.05){
+    if(holoAcc>=(busy?.06:.05)){
       holoAcc=0;
       holoGroup.rotation.y=t*.5;
       holoR1.rotation.z=t*.7;
@@ -102,7 +113,8 @@ try{
 
     updateExecutions(dt);
     updateGroups(dt,t);
-    const idleStep=state.quality==='baixa'?.05:.0333;   /* Leve: idle a 20 Hz */
+    /* idle: 20 Hz em Leve, 30 Hz nos outros; com vídeo, 15 Hz */
+    const idleStep=vl?.0667:(state.quality==='baixa'?.05:.0333);
     for(let i=0;i<NROB;i++){
       const r=robots[i];
       r.animAcc+=dt;
@@ -111,7 +123,8 @@ try{
       const use=r.animAcc; r.animAcc=0;
       updateRobot(r,use,t);
     }
-    updateLabels(dt);
+    /* órbita/arrastar: recoleta das etiquetas mais espaçada */
+    updateLabels(dt,busy?.28:(vl?.22:.15));
 
     clockAcc+=dt;
     if(clockAcc>=.125){
@@ -123,7 +136,7 @@ try{
       clockHands.h.rotation.z=-hr/12*TAU;
     }
 
-    const mul=QUALITY[state.quality].texMul*(camera.zoom<.8?1.6:1);
+    const mul=QUALITY[state.quality].texMul*(vl?2:1)*(busy?1.5:1);
     screenAcc+=dt;
     if(screenAcc>=.25){
       const step=screenAcc; screenAcc=0;
@@ -138,7 +151,7 @@ try{
     panelAcc+=dt;
     if(panelAcc>=.5*mul){ panelAcc=0; if(panelVisible()) drawPanel(t); }
     tvAcc+=dt;
-    const tvEvery=videoState.on?.5:2;
+    const tvEvery=vl?.5:2;
     if(tvAcc>=tvEvery*mul){ tvAcc=0; if(tvVisible()) drawTV(t); }
 
     execAcc+=dt; if(execAcc>=1){ execAcc=0; renderExecs(); }
@@ -148,7 +161,7 @@ try{
       let moving=false;
       for(let i=0;i<NROB;i++){ const r=robots[i];
         if(r.mode!=='home'||(r.poseT>.02&&r.poseT<.98)){ moving=true; break; } }
-      const every=moving?QUALITY[state.quality].shadowEvery:60;
+      const every=(moving?QUALITY[state.quality].shadowEvery:60)*(vl?2:1);
       if(shadowTick%every===0) renderer.shadowMap.needsUpdate=true;
     }
 
@@ -162,8 +175,8 @@ try{
       fpsB.textContent=fps;
       fpsB.className=fps>=48?'fps-ok':fps>=28?'fps-mid':'fps-bad';
       stats.draws=renderer.info.render.calls;
-      fpsChip.title=`${stats.draws} draw calls · pixelRatio ${renderer.getPixelRatio().toFixed(2)} · qualidade ${state.quality}`;
-      if(!state.userQuality){
+      fpsChip.title=`${stats.draws} draw calls · pixelRatio ${renderer.getPixelRatio().toFixed(2)} · qualidade ${state.quality}${vl?' · vídeo ligado':''}`;
+      if(!state.userQuality&&!vl){
         if(fps<30){ lowFps+=.5;
           if(lowFps>=2){
             const next=state.quality==='alta'?'media':'baixa';
@@ -172,7 +185,7 @@ try{
             lowFps=0;
           } }
         else lowFps=0;
-      }
+      } else lowFps=0;
     }
   }
   animate();

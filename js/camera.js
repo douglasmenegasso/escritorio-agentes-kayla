@@ -14,7 +14,6 @@ let interacting=false;
 const keys=new Set();
 const pad={x:0,y:0};
 
-/* convenção única: o CONTEÚDO segue a entrada (arrastar, setas, WASD, D-pad) */
 controls.mouseButtons={ LEFT:THREE.MOUSE.PAN, MIDDLE:THREE.MOUSE.DOLLY, RIGHT:THREE.MOUSE.ROTATE };
 controls.touches={ ONE:THREE.TOUCH.PAN, TWO:THREE.TOUCH.DOLLY_ROTATE };
 function leftMode(rotate){ controls.mouseButtons.LEFT = rotate ? THREE.MOUSE.ROTATE : THREE.MOUSE.PAN; }
@@ -41,6 +40,10 @@ export function setPanIntent(dir,on){
   else if(dir==='down') pad.y=-v;
 }
 export function clearPanIntent(){ pad.x=0; pad.y=0; keys.clear(); }
+/* a câmera está em movimento? usado para aliviar o trabalho por frame */
+export function cameraBusy(){
+  return interacting||controls.autoRotate||!!state.tween||keys.size>0||pad.x!==0||pad.y!==0;
+}
 
 export function orientFor(a){
   if(a>=1.45) return {az:Math.PI/4,      el:27*Math.PI/180, key:0};
@@ -68,7 +71,6 @@ function applyFrustum(m,a){
   camera.top=state.frustum; camera.bottom=-state.frustum;
   camera.updateProjectionMatrix();
 }
-/* limpa o resíduo do damping: sem isto o pan "voltava" depois do reset */
 function flushDamping(){
   const d=controls.enableDamping;
   controls.enableDamping=false;
@@ -112,7 +114,8 @@ export function updateCamera(dt){
     const r=state.selected, close=camera.zoom>3;
     if(close||state.faceView===r||r.mode!=='home'){
       const p=new THREE.Vector3();
-      if(close){ r.head.getWorldPosition(p); p.y+=.05; } else { r.root.getWorldPosition(p); p.y+=1.0; }
+      if(close){ p.set(r.root.position.x,r.root.position.y+r.hips.position.y+.70,r.root.position.z); }
+      else { p.set(r.root.position.x,r.root.position.y+1.0,r.root.position.z); }
       controls.target.lerp(p,Math.min(1,dt*3));
     }
   }
@@ -128,7 +131,6 @@ export function updateCamera(dt){
     const e=camera.matrixWorld.elements;
     axisX.set(e[0],e[1],e[2]).normalize();
     axisY.set(e[4],e[5],e[6]).normalize();
-    /* passo bem menor e proporcional ao zoom */
     const sp=(state.frustum/camera.zoom)*.55*state.flySpeed*dt;
     mv.set(0,0,0);
     if(ix) mv.addScaledVector(axisX,-ix*sp);
