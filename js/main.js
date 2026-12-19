@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { renderer, camera, controls, state, ledMats, keyGlowMats } from './core.js';
 import { $, clamp, hideLoader, fail, toast, redrawFns, freezeStatic, TAU } from './utils.js';
+import { EXEC_REFRESH_MS } from './config.js';
 import { room, drawPanel, drawTV, clockHands,
          initVideo, updateVideo, resizeVideo } from './sala.js';
-import { screenJobs, updateExecutions } from './telas.js';
+import { screenJobs, loadExecutions, execStore } from './telas.js';
 import { holoGroup } from './moveis.js';
 import { robots, updateGroups, updateRobot, layoutLabels, bambino } from './robos.js';
 import { renderFrame, QUALITY, applyQuality, initialQuality } from './postfx.js';
@@ -23,6 +24,11 @@ try{
   freezeStatic(room);
   initVideo();
   resizeVideo();
+
+  /* execuções reais: leitura inicial + releitura periódica do arquivo */
+  loadExecutions().then(renderExecs);
+  setInterval(()=>{ loadExecutions().then(renderExecs); },EXEC_REFRESH_MS);
+  addEventListener('visibilitychange',()=>{ if(!document.hidden) loadExecutions().then(renderExecs); });
 
   function onResize(){
     const a=innerWidth/innerHeight, key=orientFor(a).key;
@@ -67,7 +73,6 @@ try{
     holoGroup.children[2].rotation.z=-t*.5;
     holoGroup.position.y=1.55+Math.sin(t*1.2)*.04;
 
-    updateExecutions(dt);
     updateGroups(dt,t);
     robots.forEach(r=>updateRobot(r,dt,t));
     labelAcc+=dt; if(labelAcc>.1){ labelAcc=0; layoutLabels(); }

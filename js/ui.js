@@ -1,14 +1,14 @@
 import * as THREE from 'three';
 import { renderer, camera, controls, state, stats, reduced,
          neonTargets, ledMats, keyGlowMats, screenMats } from './core.js';
-import { $, rand, toast, hhmmss, ddmmyyyy, desde } from './utils.js';
-import { AGENTES, EQUIPES, STATUS, STATION_COUNT } from './config.js';
+import { $, toast, hhmmss, ddmmyyyy, desde } from './utils.js';
+import { AGENTES, EQUIPES, STATION_COUNT, EXEC_SOURCE } from './config.js';
 import { robots, robotsGroup } from './robos.js';
 import { frameScene, flyTo } from './camera.js';
 import { applyQuality, setShadows, renderFrame } from './postfx.js';
 import { setMode } from './luz.js';
 import { holoMat } from './moveis.js';
-import { execOrder, execCounts, EXEC_STATUS, executions } from './telas.js';
+import { execOrder, execCounts, execStore, execsForAgent, execLabel, EXEC_STATUS, loadExecutions } from './telas.js';
 import { videoState, setVideoOn, shuffleVideo, toggleVideoSound, openVideoExternal } from './sala.js';
 
 $('roomInfo').textContent=`${STATION_COUNT} estações · ${stats.monitors} monitores`;
@@ -51,7 +51,7 @@ $('tglGlow').onchange=e=>{ state.glow=e.target.checked;
 $('tglOrbit').onchange=e=>{ state.orbit=e.target.checked; };
 $('tglLabels').onchange=e=>{ state.labels=e.target.checked; };
 
-/* ---------- TV da DJC / vídeo ---------- */
+/* ---------- TV da DJC ---------- */
 function refreshVideoInfo(){
   const el=$('videoInfo');
   if(el){
@@ -64,8 +64,7 @@ function refreshVideoInfo(){
       el.textContent=bits.join(' · ');
     }
   }
-  const b=$('btnSound');
-  if(b) b.textContent=videoState.muted?'🔇 Som':'🔊 Som';
+  const b=$('btnSound'); if(b) b.textContent=videoState.muted?'🔇 Som':'🔊 Som';
   const t=$('btnVideo');
   if(t){ t.disabled=videoState.busy; t.textContent=videoState.busy?'⏳ Sintonizando…':'🔀 Trocar vídeo'; }
 }
@@ -98,7 +97,9 @@ setPanel(desk); setExec(desk);
 export function deselect(){
   state.selected=null; state.faceView=null; robots.forEach(o=>o.ring.visible=false);
   document.querySelectorAll('.roster-item').forEach(li=>li.classList.remove('active'));
-  $('card').classList.remove('show'); $('cardProgFill').style.width='0'; $('legend').style.display='';
+  $('card').classList.remove('show');
+  $('cardProg').style.display='none'; $('cardProgFill').style.width='0';
+  $('legend').style.display='';
 }
 function resetCamera(){ deselect(); frameScene(true); flyTo(controls.target.clone(),1,700); }
 $('btnReset').onclick=resetCamera;
@@ -140,16 +141,21 @@ addEventListener('keydown',e=>{
   if(k==='o'){ $('tglOrbit').checked=!$('tglOrbit').checked; $('tglOrbit').dispatchEvent(new Event('change')); }
 });
 
-/* ---------- roster + legenda ---------- */
+/* =====================================================================
+   ROSTER — o ponto de estado de cada agente vem das execuções reais.
+   Sem execução registrada => ponto neutro, sem estado inventado.
+===================================================================== */
 const rosterEl=$('roster');
+const rosterDots=new Map();
 AGENTES.forEach(a=>{
   const li=document.createElement('li');
   li.className='roster-item'+(a.lead?' lead':''); li.dataset.aid=a.id;
   li.innerHTML=`<span class="dot" style="color:${EQUIPES[a.equipe].cor};background:${EQUIPES[a.equipe].cor}"></span>
     <span><span class="nm">${a.lead?'👑 ':''}${a.nome}</span><br><span class="cg">${a.cargo}</span></span>
-    <span class="st" style="background:${STATUS[a.status].cor};box-shadow:0 0 6px ${STATUS[a.status].cor}" title="${STATUS[a.status].txt}"></span>`;
+    <span class="st"></span>`;
   li.onclick=()=>selectRobot(a.id,true);
   rosterEl.appendChild(li);
+  rosterDots.set(a.id,li.querySelector('.st'));
 });
 $('agentCount').textContent=AGENTES.length;
 Object.entries(EQUIPES).forEach(([k,e])=>{
@@ -158,34 +164,75 @@ Object.entries(EQUIPES).forEach(([k,e])=>{
   s.innerHTML=`<span class="dot" style="color:${e.cor};background:${e.cor}"></span>${e.nome} · ${n}`;
   $('legend').appendChild(s);
 });
+function agentState(name){
+  const list=execsForAgent(name);
+  if(!list.length) return null;
+  return list[0];
+}
+function paintRoster(){
+  rosterDots.forEach((dot,id)=>{
+    const a=AGENTES.find(x=>x.id===id);
+    const e=agentState(a&&a.nome);
+    const cor=e?EXEC_STATUS[e.estado].cor:'#4b5568';
+    const title=e?`${execLabel(e)}: ${e.tarefa}`:'nenhuma execução registrada agora';
+    if(dot.dataset.cor!==cor){ dot.style.background=cor; dot.style.boxShadow=e?`0 0 6px ${cor}`:'none'; dot.dataset.cor=cor; }
+    if(dot.title!==title) dot.title=title;
+  });
+}
 
 export function selectRobot(aid,fly){
   const r=robots.find(r=>r.a.id===aid); if(!r) return;
   state.selected=r; state.faceView=null;
   robots.forEach(o=>o.ring.visible=(o===r));
   document.querySelectorAll('.roster-item').forEach(li=>li.classList.toggle('active',li.dataset.aid===aid));
-  const a=r.a,eq=EQUIPES[a.equipe],st=STATUS[a.status];
+  const a=r.a,eq=EQUIPES[a.equipe];
   $('cardName').textContent=(a.lead?'👑 ':'')+a.nome; $('cardRole').textContent=a.cargo;
   const te=$('cardTeam'); te.textContent=eq.nome; te.style.color=eq.cor; te.style.borderColor=eq.cor;
-  $('cardStatusDot').style.color=st.cor; $('cardStatusDot').style.background=st.cor;
-  $('cardStatusText').textContent=st.txt; $('cardStatusText').style.color=st.cor;
-  $('cardTask').textContent=a.tarefa; $('cardProgVal').textContent=a.prog+'%';
   $('card').classList.add('show'); $('legend').style.display='none';
-  requestAnimationFrame(()=>$('cardProgFill').style.width=a.prog+'%');
+  paintCardTask(a);
   if(fly){ const p=new THREE.Vector3(); r.root.getWorldPosition(p); p.y+=1.0; flyTo(p,3.2,750); }
+}
+/* cartão: só mostra tarefa/estado/percentual/horário que existirem de verdade */
+function paintCardTask(a){
+  const e=agentState(a&&a.nome);
+  const dot=$('cardStatusDot'), txt=$('cardStatusText');
+  const prog=$('cardProg');
+  if(!e){
+    dot.style.color='#4b5568'; dot.style.background='#4b5568';
+    txt.textContent='sem execução registrada'; txt.style.color='#a3aec3';
+    $('cardTask').textContent='Nenhuma execução deste agente em execucoes.json agora.';
+    prog.style.display='none'; $('cardProgFill').style.width='0';
+    return;
+  }
+  const st=EXEC_STATUS[e.estado];
+  dot.style.color=st.cor; dot.style.background=st.cor;
+  txt.textContent=execLabel(e); txt.style.color=st.cor;
+  const bits=[e.tarefa];
+  if(e.inicio!==null) bits.push(`início ${hhmmss(new Date(e.inicio))} · ${desde(e.inicio)}`);
+  $('cardTask').textContent=bits.join(' — ');
+  if(e.progresso!==null){
+    prog.style.display='';
+    $('cardProgVal').textContent=e.progresso+'%';
+    $('cardProgFill').style.width=e.progresso+'%';
+  } else {
+    prog.style.display='none'; $('cardProgFill').style.width='0';
+  }
 }
 
 /* =====================================================================
-   LISTA DE EXECUÇÕES — atualização PONTUAL no DOM, sem piscar.
+   LISTA DE EXECUÇÕES — 100% derivada de execucoes.json.
+   Nós criados uma vez por item; a cada tick só o que mudou é escrito.
+   Sem tarefa real => estado vazio honesto e contadores zerados.
 ===================================================================== */
 const execList=$('execList');
+const execEmpty=$('execEmpty');
 const execNodes=new Map();
-const lastCounts={ex:-1,fi:-1,ok:-1};
-let lastStamp='';
+const lastCounts={andamento:-1,fila:-1,concluida:-1};
+let lastStamp='', lastEmpty='';
 
 function createExecNode(e){
   const li=document.createElement('li');
-  li.className='exe enter '+e.status;
+  li.className='exe enter '+e.estado;
   const l1=document.createElement('div'); l1.className='l1';
   const ag=document.createElement('span'); ag.className='ag';
   const st=document.createElement('span'); st.className='st';
@@ -194,57 +241,99 @@ function createExecNode(e){
   const bar=document.createElement('div'); bar.className='bar';
   const fill=document.createElement('i'); bar.appendChild(fill);
   const l2=document.createElement('div'); l2.className='l2';
-  const id=document.createElement('span'); const meta=document.createElement('span');
-  l2.append(id,meta);
-  li.append(l1,tt,bar,l2);
-  const cor=EQUIPES[e.equipe].cor;
-  ag.textContent=e.nome; ag.style.color=cor;
-  tt.textContent=e.titulo;
-  id.textContent=e.id;
-  const refs={li,ag,st,tt,fill,meta,status:'',pct:-1,metaTxt:''};
+  const time=document.createElement('span'); const pct=document.createElement('span');
+  l2.append(time,pct);
+  li.append(l1,tt,l2);
+  const refs={li,ag,st,tt,bar,fill,l2,time,pct,
+    estado:'',label:'',agente:'',tarefa:'',pctVal:null,timeTxt:'',hasBar:null,hasL2:null};
   setTimeout(()=>li.classList.remove('enter'),400);
   return refs;
 }
 function patchExecNode(n,e){
-  if(n.status!==e.status){
-    n.li.classList.remove('executando','fila','concluido','falha');
-    n.li.classList.add(e.status);
-    n.st.textContent=EXEC_STATUS[e.status].txt;
-    n.st.style.color=EXEC_STATUS[e.status].cor;
-    n.status=e.status;
+  if(n.estado!==e.estado){
+    n.li.classList.remove('andamento','fila','concluida','falha','pausada','indefinido');
+    n.li.classList.add(e.estado);
+    n.st.style.color=EXEC_STATUS[e.estado].cor;
+    n.estado=e.estado;
   }
-  const pct=Math.round(e.prog*100);
-  if(n.pct!==pct){ n.fill.style.width=pct+'%'; n.pct=pct; }
-  const tempo=(e.status==='concluido'||e.status==='falha')
-    ? `concluído ${desde(e.fim||Date.now())}`
-    : e.status==='fila' ? `criado ${desde(e.inicio)}` : `em curso ${desde(e.inicio)}`;
-  const metaTxt=`${tempo} · ${pct}%`;
-  if(n.metaTxt!==metaTxt){ n.meta.textContent=metaTxt; n.metaTxt=metaTxt; }
+  const label=execLabel(e);
+  if(n.label!==label){ n.st.textContent=label; n.label=label; }
+  const agente=e.agente||'sem agente informado';
+  if(n.agente!==agente){ n.ag.textContent=agente; n.agente=agente; }
+  const cor=e.agente?(EXEC_STATUS[e.estado].cor):'#8b96ad';
+  if(n.ag.dataset.cor!==cor){ n.ag.style.color=cor; n.ag.dataset.cor=cor; }
+  if(n.tarefa!==e.tarefa){ n.tt.textContent=e.tarefa; n.tarefa=e.tarefa; }
+
+  const hasBar=e.progresso!==null;
+  if(n.hasBar!==hasBar){
+    if(hasBar){ if(!n.bar.parentNode) n.li.insertBefore(n.bar,n.l2); }
+    else if(n.bar.parentNode) n.bar.remove();
+    n.hasBar=hasBar;
+  }
+  if(hasBar&&n.pctVal!==e.progresso){ n.fill.style.width=e.progresso+'%'; n.pctVal=e.progresso; }
+
+  const timeTxt=e.inicio!==null?`início ${hhmmss(new Date(e.inicio))} · ${desde(e.inicio)}`:'';
+  if(n.timeTxt!==timeTxt){ n.time.textContent=timeTxt; n.timeTxt=timeTxt; }
+  const pctTxt=hasBar?e.progresso+'%':'';
+  if(n.pct.textContent!==pctTxt) n.pct.textContent=pctTxt;
+  const hasL2=!!timeTxt||!!pctTxt;
+  if(n.hasL2!==hasL2){
+    if(hasL2){ if(!n.l2.parentNode) n.li.appendChild(n.l2); }
+    else if(n.l2.parentNode) n.l2.remove();
+    n.hasL2=hasL2;
+  }
+}
+function paintEmpty(){
+  const s=execStore.status;
+  let html='';
+  if(s==='loading') html='<h3>Lendo execucoes.json…</h3><p>Buscando as execuções reais gravadas pelo Bambino.</p>';
+  else if(s==='error') html=`<h3>Nenhuma execução agora</h3><p>Não foi possível ler <code>${EXEC_SOURCE}</code>.<br>${execStore.error||'falha de leitura'}</p>`;
+  else html=`<h3>Nenhuma execução agora</h3><p><code>${EXEC_SOURCE}</code> não tem itens no momento.<br>A lista aparece quando houver tarefa real.</p>`;
+  if(html!==lastEmpty){ execEmpty.innerHTML=html; lastEmpty=html; }
 }
 export function renderExecs(){
   const c=execCounts();
-  if(c.ex!==lastCounts.ex){ $('stExec').textContent=c.ex; lastCounts.ex=c.ex; }
-  if(c.fi!==lastCounts.fi){ $('stFila').textContent=c.fi; lastCounts.fi=c.fi; }
-  if(c.ok!==lastCounts.ok){ $('stOk').textContent=c.ok; lastCounts.ok=c.ok; }
-  const stamp=hhmmss();
-  if(stamp!==lastStamp){ $('execStamp').textContent=stamp; lastStamp=stamp; }
+  if(c.andamento!==lastCounts.andamento){ $('stExec').textContent=c.andamento; lastCounts.andamento=c.andamento; }
+  if(c.fila!==lastCounts.fila){ $('stFila').textContent=c.fila; lastCounts.fila=c.fila; }
+  if(c.concluida!==lastCounts.concluida){ $('stOk').textContent=c.concluida; lastCounts.concluida=c.concluida; }
+
+  const items=execOrder();
+  const has=items.length>0;
+  execEmpty.style.display=has?'none':'';
+  execList.style.display=has?'':'none';
+  if(!has) paintEmpty();
 
   const alive=new Set();
-  const ordered=executions.slice().sort((a,b)=>b.inicio-a.inicio).slice(0,12);
-  ordered.forEach(e=>{
-    alive.add(e.id);
-    let n=execNodes.get(e.id);
+  items.forEach(e=>{
+    alive.add(e.key);
+    let n=execNodes.get(e.key);
     if(!n){
       n=createExecNode(e);
-      execNodes.set(e.id,n);
-      execList.insertBefore(n.li,execList.firstChild);
+      execNodes.set(e.key,n);
+      execList.appendChild(n.li);
     }
     patchExecNode(n,e);
   });
-  execNodes.forEach((n,id)=>{
-    if(!alive.has(id)){ n.li.remove(); execNodes.delete(id); }
+  execNodes.forEach((n,key)=>{ if(!alive.has(key)){ n.li.remove(); execNodes.delete(key); } });
+  /* mantém a ordem visual sem recriar nós */
+  items.forEach((e,i)=>{
+    const n=execNodes.get(e.key);
+    if(n&&execList.children[i]!==n.li) execList.insertBefore(n.li,execList.children[i]||null);
   });
+
+  const stamp=execStore.loadedAt?hhmmss(new Date(execStore.loadedAt)):'--:--:--';
+  if(stamp!==lastStamp){ $('execStamp').textContent=stamp; lastStamp=stamp; }
+  const src=`fonte ${EXEC_SOURCE} · ${c.total} ${c.total===1?'item real':'itens reais'}`;
+  const srcEl=$('execSource');
+  if(srcEl&&srcEl.textContent!==src) srcEl.textContent=src;
+
+  paintRoster();
+  if(state.selected) paintCardTask(state.selected.a);
 }
+$('btnExecRefresh').onclick=()=>{
+  loadExecutions().then(()=>{ renderExecs();
+    toast(execStore.status==='error'?'Não foi possível ler execucoes.json':'Execuções reais atualizadas 🔄'); });
+};
 renderExecs();
 refreshVideoInfo();
 

@@ -1,85 +1,155 @@
 import { canvasTex } from './core.js';
-import { makeCanvas, rr, fitText, clamp, smoothPath, rand, pick, TAU, hhmmss, ddmmyyyy } from './utils.js';
-import { PAINEL_KAYLA, AGENTES, STATION_COUNT, TAREFAS, EQUIPES } from './config.js';
+import { makeCanvas, rr, fitText, clamp, smoothPath, rand, TAU, hhmmss, ddmmyyyy } from './utils.js';
+import { PAINEL_KAYLA, AGENTES, STATION_COUNT, EQUIPES, EXEC_SOURCE } from './config.js';
 
 /* =====================================================================
-   MOTOR DE EXECUÇÕES — dados vivos que alimentam a lista do HUD,
-   o painel digital da parede e o telão. Horários do sistema do visitante.
+   EXECUÇÕES REAIS
+   Fonte única: execucoes.json na raiz, editado pelo Bambino.
+   Nada é criado, sorteado ou avançado aqui. Sem dado real => sem dado.
 ===================================================================== */
 export const EXEC_STATUS={
-  executando:{txt:'executando',cor:'#60a5fa'},
-  fila:      {txt:'na fila',   cor:'#fbbf24'},
-  concluido: {txt:'concluído', cor:'#34d399'},
-  falha:     {txt:'reprovado', cor:'#f87171'}
+  andamento: {txt:'em andamento', cor:'#60a5fa'},
+  fila:      {txt:'na fila',      cor:'#fbbf24'},
+  concluida: {txt:'concluída',    cor:'#34d399'},
+  falha:     {txt:'falhou',       cor:'#f87171'},
+  pausada:   {txt:'pausada',      cor:'#a3aec3'},
+  indefinido:{txt:'sem estado',   cor:'#a3aec3'}
 };
-export const executions=[];
-let execSeq=1040, spawnAcc=0;
-const MAX_CONC=5;
+export const execStore={
+  items:[], status:'loading', error:'', loadedAt:null, source:EXEC_SOURCE
+};
+let inflight=null;
 
-function novaExec(agent,status,prog=0){
-  const pool=TAREFAS[agent.id]||['Executar rotina'];
-  const dur=rand(26,72);
+function normTxt(s){
+  return (s||'').toString().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'')
+    .replace(/[^a-z0-9]+/g,' ').trim();
+}
+const BY_NAME=new Map(AGENTES.map(a=>[normTxt(a.nome),a]));
+export function agentInfo(name){
+  if(!name) return null;
+  return BY_NAME.get(normTxt(name))||null;
+}
+export function execColor(item){
+  const a=agentInfo(item.agente);
+  return a?EQUIPES[a.equipe].cor:'#8b96ad';
+}
+export function execLabel(item){
+  return item.estadoRaw || EXEC_STATUS[item.estado].txt;
+}
+const ESTADO_MAP=[
+  [['em andamento','andamento','executando','em execucao','running','em progresso','fazendo','ativo'],'andamento'],
+  [['concluida','concluido','finalizada','finalizado','done','pronto','ok','completed','complete'],'concluida'],
+  [['fila','na fila','aguardando','pendente','queued','queue','espera','a fazer','todo'],'fila'],
+  [['falha','falhou','erro','error','failed','reprovado','bloqueado','blocked'],'falha'],
+  [['pausada','pausado','paused','suspensa','suspensa','hold'],'pausada']
+];
+function normEstado(v){
+  const n=normTxt(v);
+  if(!n) return 'indefinido';
+  for(const [keys,val] of ESTADO_MAP) if(keys.some(k=>n===normTxt(k)||n.includes(normTxt(k)))) return val;
+  return 'indefinido';
+}
+function asText(v){
+  if(typeof v==='string') return v.trim();
+  if(typeof v==='number'&&Number.isFinite(v)) return String(v);
+  return '';
+}
+function parseTime(v){
+  if(v===null||v===undefined||v==='') return null;
+  if(typeof v==='number'&&Number.isFinite(v)) return v<1e12?Math.round(v*1000):Math.round(v);
+  const t=Date.parse(String(v));
+  return Number.isFinite(t)?t:null;
+}
+/* progresso é percentual 0–100 e só existe se vier como número válido */
+function parseProgress(v){
+  if(v===null||v===undefined||v==='') return null;
+  const n=typeof v==='number'?v:parseFloat(String(v).replace(',','.'));
+  if(!Number.isFinite(n)||n<0||n>100) return null;
+  return Math.round(n*10)/10;
+}
+function pickField(o,keys){
+  for(const k of keys) if(Object.prototype.hasOwnProperty.call(o,k)) return o[k];
+  return undefined;
+}
+function normalizeItem(raw){
+  if(!raw||typeof raw!=='object') return null;
+  const tarefa=asText(pickField(raw,['tarefa','task','titulo','title','descricao']));
+  if(!tarefa) return null;                              /* sem tarefa real, não entra */
+  const agente=asText(pickField(raw,['agente','agent','agente_nome','responsavel']))||null;
+  const estadoRaw=asText(pickField(raw,['estado','status','state','situacao']));
+  const inicio=parseTime(pickField(raw,['inicio','início','start','startedAt','inicio_em','iniciado_em']));
+  const fim=parseTime(pickField(raw,['fim','end','finishedAt','concluido_em','concluida_em']));
+  const progresso=parseProgress(pickField(raw,['progresso','progress','percent','pct','percentual']));
   return {
-    id:'#'+(++execSeq), agentId:agent.id, nome:agent.nome, equipe:agent.equipe,
-    titulo:pick(pool), status, prog, dur,
-    inicio:Date.now()-(status==='executando'?prog*dur*1000:0),
-    fim:null
+    key:normTxt(agente)+'|'+normTxt(tarefa),
+    agente, tarefa,
+    estado:normEstado(estadoRaw), estadoRaw,
+    inicio, fim, progresso
   };
 }
-{
-  const ativos=AGENTES.slice();
-  const shuffled=ativos.slice().sort(()=>Math.random()-.5);
-  shuffled.slice(0,MAX_CONC).forEach(a=>executions.push(novaExec(a,'executando',rand(.08,.62))));
-  shuffled.slice(MAX_CONC,MAX_CONC+4).forEach(a=>executions.push(novaExec(a,'fila',0)));
-  shuffled.slice(0,3).forEach(a=>{
-    const e=novaExec(a,'concluido',1); e.fim=Date.now()-rand(20,180)*1000; executions.push(e);
-  });
-}
-export function execCounts(){
-  let ex=0,fi=0,ok=0,fa=0;
-  executions.forEach(e=>{ if(e.status==='executando')ex++; else if(e.status==='fila')fi++;
-    else if(e.status==='concluido')ok++; else fa++; });
-  return {ex,fi,ok,fa};
-}
-export function updateExecutions(dt){
-  const speed=clamp(dt,0,.25);
-  executions.forEach(e=>{
-    if(e.status!=='executando') return;
-    e.prog+=speed/e.dur;
-    if(e.prog>=1){
-      e.prog=1; e.fim=Date.now();
-      e.status=Math.random()<.08?'falha':'concluido';
+export async function loadExecutions(){
+  if(inflight) return inflight;
+  inflight=(async()=>{
+    try{
+      const url=new URL(EXEC_SOURCE,document.baseURI);
+      url.searchParams.set('t',String(Date.now()));
+      const r=await fetch(url.href,{cache:'no-store'});
+      if(!r.ok) throw new Error('HTTP '+r.status);
+      const data=await r.json();
+      const arr=Array.isArray(data)?data
+        :Array.isArray(data&&data.execucoes)?data.execucoes
+        :Array.isArray(data&&data.items)?data.items:[];
+      const items=[], seen=new Map();
+      arr.forEach(raw=>{
+        const it=normalizeItem(raw); if(!it) return;
+        const n=(seen.get(it.key)||0)+1; seen.set(it.key,n);
+        if(n>1) it.key=it.key+'#'+n;
+        items.push(it);
+      });
+      execStore.items=items;
+      execStore.status=items.length?'ok':'empty';
+      execStore.error='';
+    }catch(err){
+      execStore.items=[];
+      execStore.status='error';
+      execStore.error=String(err&&err.message||err);
+    }finally{
+      execStore.loadedAt=Date.now();
+      inflight=null;
     }
-  });
-  let running=executions.filter(e=>e.status==='executando').length;
-  for(const e of executions){
-    if(running>=MAX_CONC) break;
-    if(e.status==='fila'){ e.status='executando'; e.inicio=Date.now(); e.prog=0; running++; }
-  }
-  spawnAcc+=speed;
-  if(spawnAcc>4.5){
-    spawnAcc=0;
-    executions.unshift(novaExec(pick(AGENTES),'fila',0));
-  }
-  while(executions.length>16){
-    const idx=executions.map((e,i)=>({e,i})).filter(o=>o.e.status==='concluido'||o.e.status==='falha')
-      .sort((a,b)=>(a.e.fim||0)-(b.e.fim||0))[0];
-    if(!idx) { executions.pop(); break; }
-    executions.splice(idx.i,1);
-  }
+    return execStore;
+  })();
+  return inflight;
 }
+/* contadores SEMPRE derivados dos itens reais */
+export function execCounts(){
+  const c={andamento:0,fila:0,concluida:0,falha:0,pausada:0,indefinido:0,total:execStore.items.length};
+  execStore.items.forEach(i=>{ c[i.estado]=(c[i.estado]||0)+1; });
+  return c;
+}
+const RANK={andamento:0,fila:1,pausada:2,falha:3,indefinido:4,concluida:5};
 export function execOrder(){
-  const rank={executando:0,fila:1,falha:2,concluido:3};
-  return executions.slice().sort((a,b)=>{
-    const r=rank[a.status]-rank[b.status];
-    if(r) return r;
-    if(a.status==='executando') return b.prog-a.prog;
-    return (b.fim||b.inicio)-(a.fim||a.inicio);
-  });
+  return execStore.items
+    .map((it,i)=>({it,i}))
+    .sort((a,b)=>{
+      const r=RANK[a.it.estado]-RANK[b.it.estado];
+      if(r) return r;
+      const ta=a.it.inicio, tb=b.it.inicio;
+      if(ta!==null&&tb!==null&&ta!==tb) return tb-ta;
+      if(ta!==null&&tb===null) return -1;
+      if(ta===null&&tb!==null) return 1;
+      return a.i-b.i;
+    })
+    .map(o=>o.it);
+}
+export function execsForAgent(name){
+  const n=normTxt(name);
+  if(!n) return [];
+  return execOrder().filter(i=>normTxt(i.agente)===n);
 }
 
 /* =====================================================================
-   TELAS DOS MONITORES — canvases menores e redraw espaçado
+   TELAS DOS MONITORES — conteúdo de estação (não são execuções)
 ===================================================================== */
 export const screenJobs=[];
 export const TEX={};
@@ -112,21 +182,34 @@ TEX.qwen=addScreen(SW,SH,(x,t,W,H)=>{
   x.fillStyle='#34d399'; x.font='600 12px "Space Grotesk", Arial'; x.fillText('⬤ build ok · Supabase · MP sandbox',10,H-6);
 },.55);
 
+/* monitor do Bambino: espelha as execuções reais do arquivo */
 TEX.bambino=addScreen(SW,SH,(x,t,W,H)=>{
-  x.fillStyle='#0f1522'; x.fillRect(0,0,W,H); head(x,W,'OPERAÇÃO — FILA DO DIA','#ffd47e');
-  const cols=[['FILA','#60a5fa',3],['FAZENDO','#fbbf24',2],['FEITO','#34d399',3]];
-  cols.forEach(([nm,cor,n],i)=>{ const cx=8+i*124;
-    x.fillStyle='#161d2c'; rr(x,cx,32,116,132,8); x.fill();
-    x.fillStyle=cor; x.font='700 12px "Space Grotesk", Arial'; x.fillText(nm,cx+9,48);
-    x.textAlign='right'; x.fillStyle='#5b6880'; x.fillText(String(n),cx+107,48); x.textAlign='left';
-    for(let k=0;k<n;k++){ const y=56+k*36, hot=(i===1&&k===0&&Math.floor(t)%2===0);
-      x.fillStyle=hot?'rgba(251,191,36,.18)':'#1d2536'; rr(x,cx+8,y,100,30,6); x.fill();
-      x.fillStyle=cor; x.beginPath(); x.arc(cx+18,y+11,3.5,0,TAU); x.fill();
-      x.fillStyle='#dbe3f0'; x.font='600 11px "Space Grotesk", Arial'; x.fillText('tarefa '+(k+1),cx+27,y+15);
-      x.fillStyle='#39425a'; rr(x,cx+18,y+21,80,3,2); x.fill();
-      x.fillStyle=cor; rr(x,cx+18,y+21,24+((k*29+i*17+t*7)%54),3,2); x.fill(); } });
+  x.fillStyle='#0f1522'; x.fillRect(0,0,W,H); head(x,W,'EXECUÇÕES REAIS · execucoes.json','#ffd47e');
+  const list=execOrder();
+  if(!list.length){
+    x.fillStyle='#8b96ad'; x.font='600 15px "Space Grotesk", Arial';
+    x.fillText(execStore.status==='error'?'não foi possível ler o arquivo':'Nenhuma execução agora',12,86);
+    x.fillStyle='#5b6880'; x.font='500 12px "Space Grotesk", Arial';
+    x.fillText('a lista aparece quando o Bambino gravar dados',12,108);
+    return;
+  }
+  list.slice(0,4).forEach((e,i)=>{
+    const y=34+i*36, st=EXEC_STATUS[e.estado], cor=execColor(e);
+    x.fillStyle='#161d2c'; rr(x,8,y,W-16,31,6); x.fill();
+    x.fillStyle=cor; rr(x,8,y,3,31,2); x.fill();
+    x.fillStyle=cor; x.font='700 11px "Space Grotesk", Arial'; x.fillText(e.agente||'sem agente',18,y+13);
+    x.textAlign='right'; x.fillStyle=st.cor; x.font='700 10px "Space Grotesk", Arial';
+    x.fillText(execLabel(e).toUpperCase(),W-16,y+13); x.textAlign='left';
+    x.fillStyle='#dbe3f0'; x.font='500 12px "Space Grotesk", Arial';
+    fitText(x,e.tarefa,W-40); x.fillText(e.tarefa,18,y+27);
+    if(e.progresso!==null){
+      x.fillStyle='rgba(255,255,255,.1)'; rr(x,W-104,y+21,88,4,2); x.fill();
+      x.fillStyle=st.cor; rr(x,W-104,y+21,Math.max(3,88*e.progresso/100),4,2); x.fill();
+    }
+  });
+  const c=execCounts();
   x.fillStyle='#6e7a92'; x.font='500 11px "Space Grotesk", Arial';
-  x.fillText(`${AGENTES.length} agentes · ${STATION_COUNT} estações`,8,H-6);
+  x.fillText(`${c.total} reais · ${c.andamento} em andamento · ${c.concluida} concluídas`,8,H-6);
 },.6);
 
 TEX.atend=addScreen(SW,SH,(x,t,W,H)=>{
@@ -141,7 +224,7 @@ TEX.atend=addScreen(SW,SH,(x,t,W,H)=>{
   x.fillStyle='#1a2331'; rr(x,10,H-26,62,18,9); x.fill();
   for(let i=0;i<3;i++){ x.fillStyle=i===dots?'#34d399':'#3d4a5e'; x.beginPath(); x.arc(26+i*15,H-17,3.5,0,TAU); x.fill(); }
   x.textAlign='right'; x.fillStyle='#6e7a92'; x.font='500 11px "Space Grotesk", Arial';
-  x.fillText('SLA 2 min',W-10,H-13); x.textAlign='left';
+  x.fillText('canal de demonstração',W-10,H-13); x.textAlign='left';
 },.7);
 
 TEX.verif=addScreen(SW,SH,(x,t,W,H)=>{
@@ -158,7 +241,7 @@ TEX.verif=addScreen(SW,SH,(x,t,W,H)=>{
     x.fillStyle='#8b96ad'; x.font='500 12px "Space Grotesk", Arial'; x.fillText('plano',300,y+17); });
   x.fillStyle='#1a2130'; x.fillRect(0,H-20,W,20);
   x.fillStyle='#9ff5b8'; x.font='600 12px "Space Grotesk", Arial';
-  x.fillText(`⬤ ${PAINEL_KAYLA.planosAtivos} planos ativos · conferência automática`,10,H-6);
+  x.fillText(`⬤ ${PAINEL_KAYLA.planosAtivos} planos ativos · leitura datada`,10,H-6);
 },.7);
 
 TEX.editor=addScreen(SW,SH,(x,t,W,H)=>{
@@ -206,48 +289,52 @@ TEX.nano=addScreen(SW,SH,(x,t,W,H)=>{
 
 TEX.pesq=addScreen(SW,SH,(x,t,W,H)=>{
   x.fillStyle='#0e1622'; x.fillRect(0,0,W,H); head(x,W,'PESQUISA — FONTES','#7ff0e0');
-  [['Marketplace A','#60a5fa',.82],['Marketplace B','#e879f9',.64],
-   ['Lojas próprias','#34d399',.93],['Fóruns','#fbbf24',.45]]
-  .forEach(([n,c,v],i)=>{ const y=36+i*28;
-    x.fillStyle=c; x.beginPath(); x.arc(18,y+6,5,0,TAU); x.fill();
-    x.fillStyle='#dbe3f0'; x.font='600 12px "Space Grotesk", Arial'; x.fillText(n,30,y+10);
-    x.fillStyle='#222b3c'; rr(x,150,y,150,10,5); x.fill();
-    x.fillStyle=c; rr(x,150,y,150*clamp(v+Math.sin(t+i)*.04,0,1),10,5); x.fill();
-    x.textAlign='right'; x.fillStyle='#8b96ad'; x.font='600 11px "Space Grotesk", Arial';
-    x.fillText(Math.round(v*100)+'%',W-12,y+10); x.textAlign='left'; });
-  x.fillStyle='#8b96ad'; x.font='600 11px "Space Grotesk", Arial'; x.fillText('share de menções',10,158);
-  [.5,.72,.38,.86,.6].forEach((b,i)=>{ const h=(20+Math.sin(t*1.2+i)*3)*b*1.9;
-    x.fillStyle=['#60a5fa','#e879f9','#34d399','#fbbf24','#4fd8ff'][i];
-    rr(x,140+i*46,H-10-h,26,h,3); x.fill(); });
+  const reais=execOrder().filter(e=>/pesquisa|radar|loja|notebook/i.test(e.tarefa));
+  if(!reais.length){
+    x.fillStyle='#8b96ad'; x.font='600 14px "Space Grotesk", Arial';
+    x.fillText('Nenhuma pesquisa em execuções.json',12,90);
+    return;
+  }
+  reais.slice(0,4).forEach((e,i)=>{ const y=40+i*34, cor=execColor(e), st=EXEC_STATUS[e.estado];
+    x.fillStyle=cor; x.beginPath(); x.arc(18,y+6,5,0,TAU); x.fill();
+    x.fillStyle='#dbe3f0'; x.font='600 12px "Space Grotesk", Arial';
+    fitText(x,e.tarefa,200); x.fillText(e.tarefa,30,y+10);
+    x.textAlign='right'; x.fillStyle=st.cor; x.font='700 10px "Space Grotesk", Arial';
+    x.fillText(execLabel(e).toUpperCase(),W-12,y+10); x.textAlign='left';
+    if(e.progresso!==null){
+      x.fillStyle='#222b3c'; rr(x,30,y+16,220,7,4); x.fill();
+      x.fillStyle=st.cor; rr(x,30,y+16,Math.max(4,220*e.progresso/100),7,4); x.fill();
+    } });
 },.85);
 
-const LOGS=['[kayla] pedido #1042 sincronizado','[automail] 3 e-mails classificados','[djc] pauta das 21h aprovada',
-  '[conselho] relatório de custos gerado','[kayla] novo cadastro aprovado','[qwen] deploy edge function ok',
-  '[nano] 4 criativos exportados','[core] pipeline contínuo 24/7'];
+const LOGS=['[core] leitura de execucoes.json','[kayla] leitura datada carregada','[djc] redação em operação',
+  '[tv] canal de tecnologia na tela','[core] interface 24/7 ativa','[qwen] build do escritório ok',
+  '[nano] pacote de artes exportado','[core] dados reais, sem simulação'];
 TEX.core=addScreen(SW,SH,(x,t,W,H)=>{
   x.fillStyle='#0f1622'; x.fillRect(0,0,W,H);
   x.textAlign='left'; x.fillStyle='#ffd47e'; x.font='800 16px Unbounded, Arial'; x.fillText('NÚCLEO J.A.R.V.I.S.',12,24);
-  [['CPU',.4+.3*Math.sin(t*1.3),'#60a5fa'],['MEM',.55+.15*Math.sin(t*.7+2),'#e879f9'],
-   ['REDE',.3+.25*Math.abs(Math.sin(t*2.1)),'#34d399']]
-  .forEach(([n,v,c],i)=>{ const y=38+i*24;
+  const c=execCounts();
+  [['REAIS',c.total,'#60a5fa'],['ANDAMENTO',c.andamento,'#fbbf24'],['CONCLUÍDAS',c.concluida,'#34d399']]
+  .forEach(([n,v,cor],i)=>{ const y=38+i*24;
     x.fillStyle='#8b96ad'; x.font='600 12px "Space Grotesk", Arial'; x.fillText(n,12,y+11);
-    x.fillStyle='#232b3b'; rr(x,54,y,W-116,12,6); x.fill();
-    x.fillStyle=c; rr(x,54,y,(W-116)*clamp(v,0,1),12,6); x.fill();
-    x.fillStyle='#e9edf5'; x.fillText(Math.round(v*100)+'%',W-52,y+11); });
+    x.fillStyle='#232b3b'; rr(x,110,y,W-172,12,6); x.fill();
+    const frac=c.total?clamp(v/c.total,0,1):0;
+    x.fillStyle=cor; rr(x,110,y,Math.max(0,(W-172)*frac),12,6); x.fill();
+    x.fillStyle='#e9edf5'; x.fillText(String(v),W-52,y+11); });
   x.font='500 12px Consolas, monospace';
   for(let i=0;i<4;i++){ const li=(Math.floor(t/2)+i)%LOGS.length;
     x.fillStyle=i===3?'#34d399':'#9aa5ba'; x.fillText(LOGS[li],12,124+i*17); }
 },.6);
 
-const TERM=[['OK','#34d399','sync pedidos → supabase'],['INFO','#60a5fa','gmail: 3 rotulados'],
-  ['OK','#34d399','webhook respondido 212ms'],['WARN','#fbbf24','fila acima do normal'],
-  ['INFO','#60a5fa','conselho: votação iniciada'],['OK','#34d399','deploy verify-pix'],
-  ['INFO','#60a5fa','djc: manchete publicada'],['OK','#34d399','backup concluído']];
+const TERM=[['OK','#34d399','fetch execucoes.json'],['INFO','#60a5fa','lista derivada do arquivo'],
+  ['OK','#34d399','contadores reais recalculados'],['WARN','#fbbf24','sem progresso informado'],
+  ['INFO','#60a5fa','tv: canal validado pelo feed'],['OK','#34d399','render sem pós-processo'],
+  ['INFO','#60a5fa','equipe 24/7 em operação'],['OK','#34d399','sem tarefas simuladas']];
 TEX.term=addScreen(SW,SH,(x,t,W,H)=>{
   x.fillStyle='#0a0e15'; x.fillRect(0,0,W,H);
   x.fillStyle='#131a26'; x.fillRect(0,0,W,24);
   x.textAlign='left'; x.fillStyle='#9aa5ba'; x.font='600 12px Consolas, monospace';
-  x.fillText('jarvis@core: ~/agentes — tail -f',10,16);
+  x.fillText('jarvis@core: ~/escritorio — tail -f',10,16);
   x.font='500 12px Consolas, monospace';
   const st=Math.floor(t/1.2);
   for(let i=0;i<7;i++){ const idx=(st+i)%TERM.length,[lv,c,m]=TERM[idx];
@@ -292,39 +379,61 @@ TEX.metrics=addScreen(SW,SH,(x,t,W,H)=>{
     x.fillStyle=c; rr(x,cx,cy,4,42,2); x.fill();
     x.fillStyle='#8b96ad'; x.font='600 10px "Space Grotesk", Arial'; x.fillText(l,cx+12,cy+16);
     x.fillStyle='#f2f5fa'; x.font='700 19px "Space Grotesk", Arial'; x.fillText(v,cx+12,cy+35); });
-  x.fillStyle='#8b96ad'; x.font='600 10px "Space Grotesk", Arial'; x.fillText('throughput por hora',8,142);
-  for(let i=0;i<14;i++){ const h=10+Math.abs(Math.sin(t*.9+i*.6))*30;
-    x.fillStyle=i%4===0?'#4fd8ff':'#2f4763'; rr(x,8+i*26,H-10-h,17,h,3); x.fill(); }
+  const c=execCounts();
+  x.fillStyle='#8b96ad'; x.font='600 10px "Space Grotesk", Arial';
+  x.fillText('execuções reais por estado',8,142);
+  const bars=[['andamento',c.andamento,'#60a5fa'],['fila',c.fila,'#fbbf24'],
+    ['concluídas',c.concluida,'#34d399'],['falhas',c.falha,'#f87171']];
+  const mx=Math.max(1,...bars.map(b=>b[1]));
+  bars.forEach(([n,v,cor],i)=>{ const h=Math.max(2,34*v/mx);
+    x.fillStyle=cor; rr(x,14+i*94,H-14-h,26,h,3); x.fill();
+    x.fillStyle='#6e7a92'; x.font='500 9px "Space Grotesk", Arial'; x.fillText(n,44+i*94,H-16);
+    x.fillStyle='#e9edf5'; x.font='700 11px "Space Grotesk", Arial'; x.fillText(String(v),44+i*94,H-30); });
 },.9);
 
-/* ---------- painel digital de execuções (parede, altura alcançável) ---------- */
+/* ---------- painel digital de execuções na parede (dados reais) ---------- */
 TEX.execWall=addScreen(768,432,(x,t,W,H)=>{
   const g=x.createLinearGradient(0,0,0,H); g.addColorStop(0,'#0a1120'); g.addColorStop(1,'#101d31');
   x.fillStyle=g; x.fillRect(0,0,W,H);
   x.strokeStyle='rgba(79,216,255,.45)'; x.lineWidth=3; rr(x,6,6,W-12,H-12,16); x.stroke();
   x.textAlign='left'; x.fillStyle='#8fe8f5'; x.font='800 28px Unbounded, Arial'; x.fillText('EXECUÇÕES',26,48);
-  x.fillStyle='#7f8ca4'; x.font='500 16px "Space Grotesk", Arial'; x.fillText('o que o escritório está fazendo agora',26,72);
+  x.fillStyle='#7f8ca4'; x.font='500 16px "Space Grotesk", Arial'; x.fillText('dados reais de execucoes.json',26,72);
   const now=new Date();
   x.textAlign='right'; x.fillStyle='#ffd47e'; x.font='700 34px "Space Grotesk", Arial'; x.fillText(hhmmss(now),W-26,50);
   x.fillStyle='#7f8ca4'; x.font='500 15px "Space Grotesk", Arial'; x.fillText(ddmmyyyy(now),W-26,72);
   x.textAlign='left';
   x.strokeStyle='rgba(255,255,255,.1)'; x.lineWidth=2; x.beginPath(); x.moveTo(24,88); x.lineTo(W-24,88); x.stroke();
-  const list=execOrder().slice(0,6);
-  list.forEach((e,i)=>{
-    const y=100+i*54, st=EXEC_STATUS[e.status], cor=EQUIPES[e.equipe].cor;
-    x.fillStyle='rgba(255,255,255,.04)'; rr(x,24,y,W-48,46,9); x.fill();
-    x.fillStyle=cor; rr(x,24,y,5,46,2); x.fill();
-    x.fillStyle=cor; x.font='700 17px "Space Grotesk", Arial'; x.fillText(e.nome,42,y+20);
-    x.fillStyle='#e6ecf7'; x.font='500 18px "Space Grotesk", Arial';
-    fitText(x,e.titulo,W-300); x.fillText(e.titulo,42,y+40);
-    x.textAlign='right'; x.fillStyle=st.cor; x.font='700 14px "Space Grotesk", Arial';
-    x.fillText(st.txt.toUpperCase(),W-40,y+20);
-    x.fillStyle='#9aa7bd'; x.font='600 16px "Space Grotesk", Arial';
-    x.fillText(Math.round(e.prog*100)+'%',W-40,y+40); x.textAlign='left';
-    x.fillStyle='rgba(255,255,255,.1)'; rr(x,W-230,y+26,150,7,4); x.fill();
-    x.fillStyle=st.cor; rr(x,W-230,y+26,Math.max(5,150*e.prog),7,4); x.fill();
-  });
+  const list=execOrder();
+  if(!list.length){
+    x.textAlign='center';
+    x.fillStyle='#e6ecf7'; x.font='700 30px "Space Grotesk", Arial';
+    x.fillText('Nenhuma execução agora',W/2,200);
+    x.fillStyle='#7f8ca4'; x.font='500 18px "Space Grotesk", Arial';
+    x.fillText(execStore.status==='error'?'não foi possível ler execucoes.json':'o arquivo não tem itens no momento',W/2,236);
+    x.textAlign='left';
+  } else {
+    list.slice(0,6).forEach((e,i)=>{
+      const y=100+i*54, st=EXEC_STATUS[e.estado], cor=execColor(e);
+      x.fillStyle='rgba(255,255,255,.04)'; rr(x,24,y,W-48,46,9); x.fill();
+      x.fillStyle=cor; rr(x,24,y,5,46,2); x.fill();
+      x.fillStyle=cor; x.font='700 17px "Space Grotesk", Arial'; x.fillText(e.agente||'sem agente informado',42,y+20);
+      x.fillStyle='#e6ecf7'; x.font='500 18px "Space Grotesk", Arial';
+      fitText(x,e.titulo||e.tarefa,W-320); x.fillText(e.tarefa,42,y+40);
+      x.textAlign='right'; x.fillStyle=st.cor; x.font='700 14px "Space Grotesk", Arial';
+      x.fillText(execLabel(e).toUpperCase(),W-40,y+20);
+      if(e.progresso!==null){
+        x.fillStyle='#9aa7bd'; x.font='600 16px "Space Grotesk", Arial';
+        x.fillText(e.progresso+'%',W-40,y+40);
+        x.fillStyle='rgba(255,255,255,.1)'; rr(x,W-230,y+26,150,7,4); x.fill();
+        x.fillStyle=st.cor; rr(x,W-230,y+26,Math.max(4,150*e.progresso/100),7,4); x.fill();
+      } else if(e.inicio!==null){
+        x.fillStyle='#9aa7bd'; x.font='500 15px "Space Grotesk", Arial';
+        x.fillText('início '+hhmmss(new Date(e.inicio)),W-40,y+40);
+      }
+      x.textAlign='left';
+    });
+  }
   const c=execCounts();
   x.fillStyle='#7f8ca4'; x.font='500 15px "Space Grotesk", Arial';
-  x.fillText(`${c.ex} executando · ${c.fi} na fila · ${c.ok} concluídas · equipe 24/7`,26,H-20);
+  x.fillText(`${c.total} reais · ${c.andamento} em andamento · ${c.fila} na fila · ${c.concluida} concluídas`,26,H-20);
 },.45);

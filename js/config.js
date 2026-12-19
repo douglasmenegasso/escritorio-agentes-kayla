@@ -1,7 +1,7 @@
 /* =====================================================================
    ★ LEITURA DATADA DO KAYLA — NÃO é tempo real.
-   Estes números são um retrato congelado do dia/hora abaixo.
-   O relógio, a data e as execuções da cena usam o horário real do visitante.
+   Retrato congelado do dia/hora abaixo. O relógio, a data e as execuções
+   usam dados reais (execucoes.json / horário do sistema do visitante).
 ===================================================================== */
 export const PAINEL_KAYLA = {
   leituraEm    : '16/12/2026 21:12',
@@ -23,30 +23,28 @@ export const EQUIPES = {
   conselho:  { nome:'Conselho',     cor:'#9d7bff' }
 };
 
-export const STATUS = {
-  ativo:      { txt:'Ativo',      cor:'#34d399' },
-  analisando: { txt:'Analisando', cor:'#60a5fa' },
-  espera:     { txt:'Em espera',  cor:'#fbbf24' }
-};
-
-/* Equipe 24/7 — sem guarda, sem ronda, sem cochilo. */
+/* =====================================================================
+   AGENTES — identidade visual e posto de trabalho.
+   Sem tarefa/estado/percentual aqui: o que cada um está fazendo vem
+   exclusivamente de execucoes.json.
+===================================================================== */
 export const AGENTES = [
-  { id:'bambino', nome:'Bambino', lead:true, cargo:'J.A.R.V.I.S. · Diretor de Operações', equipe:'kayla', cor:0xd0343f, reator:0xff2a1a, visor:0xffb27a, pose:'desk', pos:[-7.0,-5.15], rot:Math.PI, status:'ativo', prog:72, tarefa:'Coordenando a operação Kayla e priorizando a fila de tarefas do dia.' },
-  { id:'qwen',    nome:'Qwen',           cargo:'Engenheiro Principal',      equipe:'kayla', cor:0x7c5cff, visor:0xb9a6ff, pose:'desk', pos:[-4.2,-5.15], rot:Math.PI, status:'ativo',      prog:58, tarefa:'Refatorando o checkout do PWA e revisando as Edge Functions do Supabase.' },
-  { id:'atend',   nome:'Atendimento',    cargo:'Suporte ao Cliente',        equipe:'kayla', cor:0xff5c8a, visor:0xffa8c4, pose:'desk', pos:[-1.4,-5.15], rot:Math.PI, status:'ativo',      prog:83, tarefa:'Respondendo tickets do WhatsApp e registrando feedbacks dos lojistas.' },
-  { id:'verif',   nome:'Verificação',    cargo:'Auditor de Qualidade',      equipe:'kayla', cor:0x4ade80, visor:0x9ff5b8, pose:'desk', pos:[ 1.4,-5.15], rot:Math.PI, status:'analisando', prog:37, tarefa:'Auditando pagamentos do Mercado Pago e conferindo os planos ativos.' },
-  { id:'editor',  nome:'Editor',         cargo:'Editor-Chefe',              equipe:'djc',   cor:0xfb923c, visor:0xffc38a, pose:'desk', pos:[ 5.65,-5.15],rot:Math.PI, status:'ativo',      prog:77, tarefa:'Revisando a manchete principal e fechando a edição da noite.' },
-  { id:'design',  nome:'Designer',       cargo:'Diretor de Arte',           equipe:'djc',   cor:0x22d3ee, visor:0x8fe8f5, pose:'desk', pos:[ 7.55,-5.15],rot:Math.PI, status:'espera',     prog:23, tarefa:'Ajustando a paleta da capa enquanto aguarda a aprovação do editor.' },
-  { id:'nano',    nome:'Nano Banana',    cargo:'Diretor de Criação',        equipe:'kayla', cor:0xf2b705, visor:0xffd166, pose:'desk', pos:[-9.15,-0.2], rot:-Math.PI/2, status:'ativo',   prog:41, tarefa:'Gerando os criativos do lançamento e testando variações de arte.' },
-  { id:'pesq',    nome:'Pesquisador',    cargo:'Analista de Pesquisa',      equipe:'kayla', cor:0x2dd4bf, visor:0x7ff0e0, pose:'desk', pos:[-9.15, 2.2], rot:-Math.PI/2, status:'analisando',prog:66, tarefa:'Mapeando concorrentes do consignado e resumindo oportunidades.' },
-  { id:'pdjc',    nome:'Pesquisador DJC',cargo:'Repórter de Dados',         equipe:'djc',   cor:0x3f8ef7, visor:0x8fc4ff, pose:'point',pos:[ 7.4,-3.4],  rot:Math.PI, status:'ativo',      prog:54, tarefa:'Coletando pautas do dia e checando fontes para o boletim das 21h.' },
-  { id:'claude',  nome:'Claude',         cargo:'Conselheiro de Arquitetura',equipe:'conselho', cor:0xd97757, visor:0xffc0a3, pose:'meet', status:'analisando', prog:61, tarefa:'Revisando a arquitetura multi-cliente do AutoMail e os riscos de migração.' },
-  { id:'chatgpt', nome:'ChatGPT',        cargo:'Conselheiro de Estratégia', equipe:'conselho', cor:0x10a37f, visor:0x7ff0c4, pose:'meet', status:'espera',     prog:18, tarefa:'Simulando cenários de preço para o plano acompanhado da Kayla.' },
-  { id:'grok',    nome:'Grok',           cargo:'Conselheiro de Tendências', equipe:'conselho', cor:0xe6e9ef, visor:0xd8e6ff, pose:'meet', status:'ativo',      prog:88, tarefa:'Monitorando tendências em tempo real e sinalizando pautas quentes.' },
-  { id:'gemini',  nome:'Gemini',         cargo:'Conselheiro Multimodal',    equipe:'conselho', cor:0x4285f4, visor:0x9dc0ff, pose:'meet', status:'analisando', prog:49, tarefa:'Cruzando imagens dos criativos com métricas de conversão.' },
-  { id:'deepseek',nome:'DeepSeek',       cargo:'Conselheiro de Custos',     equipe:'conselho', cor:0x5b6cff, visor:0xa8b4ff, pose:'meet', status:'espera',     prog:32, tarefa:'Otimizando rotinas de custo de API e mensagens do WhatsApp.' },
-  { id:'kimi',    nome:'Kimi',           cargo:'Conselheiro de Documentos', equipe:'conselho', cor:0x9d7bff, visor:0xcdb6ff, pose:'meet', status:'espera',     prog:27, tarefa:'Lendo contratos longos das lojas parceiras e extraindo cláusulas.' },
-  { id:'manus',   nome:'Manus',          cargo:'Conselheiro de Execução',   equipe:'conselho', cor:0xff7847, visor:0xffb59a, pose:'meet', status:'ativo',      prog:69, tarefa:'Executando tarefas em segundo plano e reportando conclusões.' }
+  { id:'bambino', nome:'Bambino', lead:true, cargo:'J.A.R.V.I.S. · Diretor de Operações', equipe:'kayla', cor:0xd0343f, reator:0xff2a1a, visor:0xffb27a, pose:'desk', pos:[-7.0,-5.15], rot:Math.PI },
+  { id:'qwen',    nome:'Qwen',           cargo:'Engenheiro Principal',      equipe:'kayla', cor:0x7c5cff, visor:0xb9a6ff, pose:'desk', pos:[-4.2,-5.15], rot:Math.PI },
+  { id:'atend',   nome:'Atendimento',    cargo:'Suporte ao Cliente',        equipe:'kayla', cor:0xff5c8a, visor:0xffa8c4, pose:'desk', pos:[-1.4,-5.15], rot:Math.PI },
+  { id:'verif',   nome:'Verificação',    cargo:'Auditor de Qualidade',      equipe:'kayla', cor:0x4ade80, visor:0x9ff5b8, pose:'desk', pos:[ 1.4,-5.15], rot:Math.PI },
+  { id:'editor',  nome:'Editor',         cargo:'Editor-Chefe',              equipe:'djc',   cor:0xfb923c, visor:0xffc38a, pose:'desk', pos:[ 5.65,-5.15],rot:Math.PI },
+  { id:'design',  nome:'Designer',       cargo:'Diretor de Arte',           equipe:'djc',   cor:0x22d3ee, visor:0x8fe8f5, pose:'desk', pos:[ 7.55,-5.15],rot:Math.PI },
+  { id:'nano',    nome:'Nano Banana',    cargo:'Diretor de Criação',        equipe:'kayla', cor:0xf2b705, visor:0xffd166, pose:'desk', pos:[-9.15,-0.2], rot:-Math.PI/2 },
+  { id:'pesq',    nome:'Pesquisador',    cargo:'Analista de Pesquisa',      equipe:'kayla', cor:0x2dd4bf, visor:0x7ff0e0, pose:'desk', pos:[-9.15, 2.2], rot:-Math.PI/2 },
+  { id:'pdjc',    nome:'Pesquisador DJC',cargo:'Repórter de Dados',         equipe:'djc',   cor:0x3f8ef7, visor:0x8fc4ff, pose:'point',pos:[ 7.4,-3.4],  rot:Math.PI },
+  { id:'claude',  nome:'Claude',         cargo:'Conselheiro de Arquitetura',equipe:'conselho', cor:0xd97757, visor:0xffc0a3, pose:'meet' },
+  { id:'chatgpt', nome:'ChatGPT',        cargo:'Conselheiro de Estratégia', equipe:'conselho', cor:0x10a37f, visor:0x7ff0c4, pose:'meet' },
+  { id:'grok',    nome:'Grok',           cargo:'Conselheiro de Tendências', equipe:'conselho', cor:0xe6e9ef, visor:0xd8e6ff, pose:'meet' },
+  { id:'gemini',  nome:'Gemini',         cargo:'Conselheiro Multimodal',    equipe:'conselho', cor:0x4285f4, visor:0x9dc0ff, pose:'meet' },
+  { id:'deepseek',nome:'DeepSeek',       cargo:'Conselheiro de Custos',     equipe:'conselho', cor:0x5b6cff, visor:0xa8b4ff, pose:'meet' },
+  { id:'kimi',    nome:'Kimi',           cargo:'Conselheiro de Documentos', equipe:'conselho', cor:0x9d7bff, visor:0xcdb6ff, pose:'meet' },
+  { id:'manus',   nome:'Manus',          cargo:'Conselheiro de Execução',   equipe:'conselho', cor:0xff7847, visor:0xffb59a, pose:'meet' }
 ];
 
 {
@@ -57,26 +55,6 @@ export const AGENTES = [
     a.pos=[x,z]; a.rot=Math.atan2(5.6-x,1.6-z);
   });
 }
-
-/* tarefas que alimentam a lista de execuções e o painel digital da parede */
-export const TAREFAS = {
-  bambino:['Priorizar a fila do dia','Aprovar criativos do lançamento','Revisar metas do app','Distribuir tarefas entre equipes'],
-  qwen:['Deploy da edge function verify-pix','Refatorar checkout do PWA','Rodar suíte de 42 testes','Revisar migrations do Supabase'],
-  atend:['Responder tickets do WhatsApp','Registrar feedback de lojista','Atualizar macros de resposta','Escalonar caso pendente'],
-  verif:['Auditar pagamentos Mercado Pago','Conferir planos ativos','Validar webhook de retorno','Checar divergência de pedido'],
-  editor:['Revisar manchete principal','Fechar edição das 21h','Checar fonte da matéria','Liberar boletim para o ar'],
-  design:['Ajustar paleta da capa','Exportar arte em alta','Aplicar grid da identidade','Preparar versão para stories'],
-  nano:['Gerar variação de criativo','Testar A/B de thumbnail','Exportar pacote de artes','Refinar prompt visual'],
-  pesq:['Mapear concorrentes','Resumir oportunidades','Coletar preços de mercado','Cruzar dados de setor'],
-  pdjc:['Apurar pauta do dia','Checar fontes do boletim','Levantar dados de mercado','Confirmar números da matéria'],
-  claude:['Revisar arquitetura multi-cliente','Avaliar risco de migração','Propor plano de isolamento','Revisar contrato de API'],
-  chatgpt:['Simular cenários de preço','Modelar plano acompanhado','Estimar elasticidade','Comparar propostas'],
-  grok:['Monitorar tendências','Sinalizar pauta quente','Medir sentimento público','Rastrear assunto emergente'],
-  gemini:['Cruzar imagens e conversão','Analisar criativos multimodais','Classificar assets','Gerar leitura visual'],
-  deepseek:['Otimizar custo de API','Reduzir mensagens pagas','Revisar roteador de reserva','Calcular custo por tarefa'],
-  kimi:['Ler contratos longos','Extrair cláusulas críticas','Resumir documento','Indexar anexos'],
-  manus:['Executar tarefa em segundo plano','Consolidar relatórios','Agendar rotina contínua','Sincronizar resultados']
-};
 
 /* =====================================================================
    ESTAÇÕES — declaradas ANTES das telas (evita uso antes de inicializar)
@@ -93,17 +71,17 @@ export const WORKSTATIONS=[
 export const STATION_COUNT=WORKSTATIONS.reduce((s,w)=>s+(w.seats||1),0);
 
 /* =====================================================================
+   EXECUÇÕES REAIS — arquivo na raiz, editado pelo Bambino.
+   A página só lê; nunca cria, nunca avança progresso sozinha.
+===================================================================== */
+export const EXEC_SOURCE='execucoes.json';
+export const EXEC_REFRESH_MS=20000;
+
+/* =====================================================================
    ★ CANAIS DA TV DA DJC — exatamente as inscrições do Douglas.
-   ---------------------------------------------------------------------
-   • nome + handle são a fonte da verdade. NENHUM ID foi inventado.
-   • channelId = null  -> o app resolve sozinho em runtime: busca o handle
-     no YouTube, confirma o nome do canal e lê o feed oficial de uploads
-     (feeds/videos.xml?channel_id=...). Aí toca um dos 6 mais recentes.
-   • channelId preenchido = já conferido por mim no feed oficial do YouTube.
-   • Para editar: mude nome/handle. Se souber o ID do canal (UC...), pode
-     preencher em channelId e a resolução passa a ser instantânea/offline.
-   • A resolução fica em cache no navegador (localStorage), então só a
-     primeira visita de cada canal faz rede.
+   nome + handle são a fonte da verdade. NENHUM ID foi inventado.
+   channelId null -> resolvido em runtime pelo próprio YouTube e
+   validado pelo feed oficial de uploads antes de tocar.
 ===================================================================== */
 export const TECH_CHANNELS=[
   { nome:'Reset',               handle:'@Reset-hub',         channelId:null }, // 1  Reset
@@ -123,10 +101,10 @@ export const TECH_CHANNELS=[
   { nome:'Luan Pires',          handle:'@luan',              channelId:null }, // 15 Luan Pires
   { nome:'Gabriel Pato',        handle:'@GabrielPato',       channelId:null }  // 16 Gabriel Pato
 ];
-
-/* quantos dos vídeos mais recentes entram no sorteio (1 = sempre o último) */
 export const RECENT_POOL=6;
 
+/* manchetes genéricas de tecnologia usadas só na vinheta da TV quando
+   não há vídeo no ar — não são tarefas nem execuções */
 export const TECH_NEWS=[
   'IA generativa acelera pipelines de desenvolvimento',
   'Novos modelos multimodais chegam aos navegadores',
