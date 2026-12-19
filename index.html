@@ -64,13 +64,22 @@
       <div class="row"><label>Brilho dos emissivos</label><label class="tgl"><input type="checkbox" id="tglGlow" checked><span></span></label></div>
     </div>
     <div class="sec">
+      <div class="sec-title">Telão · Canal Tech</div>
+      <div class="sec-sub" id="videoInfo">carregando canal…</div>
+      <div class="row"><label>Vídeo no telão</label><label class="tgl"><input type="checkbox" id="tglVideo" checked><span></span></label></div>
+      <div class="btn2">
+        <button class="btn" id="btnVideo">🔀 Trocar vídeo</button>
+        <button class="btn" id="btnVideoOpen">↗ Abrir no YouTube</button>
+      </div>
+    </div>
+    <div class="sec">
       <div class="sec-title">Câmera livre</div>
       <div class="row"><label>Zoom <small style="color:var(--muted)">(12× = rosto)</small></label><span class="val" id="valZoom">1.00×</span></div>
       <input type="range" id="rngZoom" min="0.25" max="12" step="0.01" value="1">
       <div class="row"><label>Órbita automática 360°</label><label class="tgl"><input type="checkbox" id="tglOrbit"><span></span></label></div>
       <div class="row"><label>Velocidade da órbita</label><span class="val" id="valOrbit">0.45</span></div>
       <input type="range" id="rngOrbitSpeed" min="0.1" max="2" step="0.05" value="0.45">
-      <div class="row"><label>Velocidade de voo (WASD)</label><span class="val" id="valFly">1.00</span></div>
+      <div class="row"><label>Velocidade do movimento</label><span class="val" id="valFly">1.00</span></div>
       <input type="range" id="rngFly" min="0.2" max="3" step="0.05" value="1">
       <button class="btn" id="btnReset">⟲ &nbsp;Enquadrar sala inteira&nbsp; <small style="opacity:.6">(R)</small></button>
     </div>
@@ -89,7 +98,7 @@
       </div>
     </div>
     <div class="sec">
-      <div class="sec-title">Agentes · <span id="agentCount">17</span> online</div>
+      <div class="sec-title">Agentes · <span id="agentCount">16</span> online 24/7</div>
       <div class="sec-sub">Clique para focar · depois “Ver o rosto”</div>
       <ul id="roster"></ul>
     </div>
@@ -115,7 +124,7 @@
 </div>
 
 <div id="legend"></div>
-<div id="hint"><b>Arrastar</b> gira 360° · <b>Roda</b> zoom · <b>Direito</b> move · <b>WASD</b> voa · <b>Q/Z</b> sobe/desce · <b>H</b> limpa a tela</div>
+<div id="hint"><b>Arrastar</b> move o escritório · <b>Botão direito</b> gira 360° · <b>Roda</b> zoom · <b>Setas/WASD</b> movem · <b>Q/Z</b> altitude · <b>H</b> limpa a tela</div>
 <div id="toast"></div>
 
 <div id="loader">
