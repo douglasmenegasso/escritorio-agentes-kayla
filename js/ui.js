@@ -9,7 +9,7 @@ import { applyQuality, setShadows, renderFrame } from './postfx.js';
 import { setMode } from './luz.js';
 import { holoMat } from './moveis.js';
 import { execOrder, execCounts, EXEC_STATUS, executions } from './telas.js';
-import { videoState, setVideoOn, shuffleVideo, openVideoExternal } from './sala.js';
+import { videoState, setVideoOn, shuffleVideo, toggleVideoSound, openVideoExternal } from './sala.js';
 
 $('roomInfo').textContent=`${STATION_COUNT} estações · ${stats.monitors} monitores`;
 
@@ -51,16 +51,30 @@ $('tglGlow').onchange=e=>{ state.glow=e.target.checked;
 $('tglOrbit').onchange=e=>{ state.orbit=e.target.checked; };
 $('tglLabels').onchange=e=>{ state.labels=e.target.checked; };
 
-/* ---------- telão / vídeo ---------- */
+/* ---------- TV da DJC / vídeo ---------- */
 function refreshVideoInfo(){
   const el=$('videoInfo');
-  if(el) el.textContent=videoState.ready
-    ? `${videoState.channelName} · vídeo recente #${videoState.index}`
-    : 'carregando canal…';
+  if(el){
+    if(!videoState.ready) el.textContent='preparando a TV…';
+    else{
+      const bits=[videoState.status];
+      if(videoState.title) bits.push(videoState.title);
+      if(videoState.warn) bits.push('⚠ '+videoState.warn);
+      bits.push(videoState.muted?'mudo':'com som');
+      el.textContent=bits.join(' · ');
+    }
+  }
+  const b=$('btnSound');
+  if(b) b.textContent=videoState.muted?'🔇 Som':'🔊 Som';
+  const t=$('btnVideo');
+  if(t){ t.disabled=videoState.busy; t.textContent=videoState.busy?'⏳ Sintonizando…':'🔀 Trocar vídeo'; }
 }
+videoState.onUpdate=refreshVideoInfo;
 $('tglVideo').onchange=e=>{ setVideoOn(e.target.checked);
-  toast(e.target.checked?'Vídeo do telão ligado 📺':'Vídeo do telão desligado'); };
-$('btnVideo').onclick=()=>{ shuffleVideo(); refreshVideoInfo(); toast('Novo vídeo de tecnologia sorteado 🔀'); };
+  toast(e.target.checked?'TV da DJC ligada 📺':'TV da DJC desligada'); };
+$('btnVideo').onclick=()=>{ shuffleVideo(); toast('Trocando para outro canal da sua lista 🔀'); };
+$('btnSound').onclick=()=>{ const muted=toggleVideoSound();
+  toast(muted?'Som do vídeo desligado 🔇':'Som do vídeo ligado 🔊'); };
 $('btnVideoOpen').onclick=()=>openVideoExternal();
 
 function setPanel(open){
@@ -162,10 +176,7 @@ export function selectRobot(aid,fly){
 }
 
 /* =====================================================================
-   LISTA DE EXECUÇÕES — atualização PONTUAL no DOM.
-   Nós criados uma única vez por item; a cada tick só mudamos os valores
-   que realmente mudaram. Sem innerHTML, sem reconstruir, sem piscar,
-   preservando rolagem e estado visual.
+   LISTA DE EXECUÇÕES — atualização PONTUAL no DOM, sem piscar.
 ===================================================================== */
 const execList=$('execList');
 const execNodes=new Map();
@@ -219,7 +230,6 @@ export function renderExecs(){
   if(stamp!==lastStamp){ $('execStamp').textContent=stamp; lastStamp=stamp; }
 
   const alive=new Set();
-  /* ordem estável: mais recentes primeiro; nunca reordenamos nós existentes */
   const ordered=executions.slice().sort((a,b)=>b.inicio-a.inicio).slice(0,12);
   ordered.forEach(e=>{
     alive.add(e.id);
@@ -237,7 +247,6 @@ export function renderExecs(){
 }
 renderExecs();
 refreshVideoInfo();
-setTimeout(refreshVideoInfo,600);
 
 /* ---------- clique / hover ---------- */
 const raycaster=new THREE.Raycaster(), ndc=new THREE.Vector2();

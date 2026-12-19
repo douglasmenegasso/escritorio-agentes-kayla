@@ -93,20 +93,39 @@ export const WORKSTATIONS=[
 export const STATION_COUNT=WORKSTATIONS.reduce((s,w)=>s+(w.seats||1),0);
 
 /* =====================================================================
-   CANAIS DE TECNOLOGIA — a playlist "uploads" (UU…) traz sempre os
-   vídeos MAIS RECENTES do canal. A cada carregamento sorteamos um canal
-   e um índice baixo (1..6) => vídeo recente e diferente, nunca fixo.
-   Pode editar esta lista à vontade.
+   ★ CANAIS DA TV DA DJC — exatamente as inscrições do Douglas.
+   ---------------------------------------------------------------------
+   • nome + handle são a fonte da verdade. NENHUM ID foi inventado.
+   • channelId = null  -> o app resolve sozinho em runtime: busca o handle
+     no YouTube, confirma o nome do canal e lê o feed oficial de uploads
+     (feeds/videos.xml?channel_id=...). Aí toca um dos 6 mais recentes.
+   • channelId preenchido = já conferido por mim no feed oficial do YouTube.
+   • Para editar: mude nome/handle. Se souber o ID do canal (UC...), pode
+     preencher em channelId e a resolução passa a ser instantânea/offline.
+   • A resolução fica em cache no navegador (localStorage), então só a
+     primeira visita de cada canal faz rede.
 ===================================================================== */
 export const TECH_CHANNELS=[
-  { nome:'Fireship',          uploads:'UUsBjURrPoezykLs9EqgamOA' },
-  { nome:'NetworkChuck',      uploads:'UU9x0AN7BWHpCDHSm9NiJFJQ' },
-  { nome:'Marques Brownlee',  uploads:'UUBJycsmduvYEL83R_U4JriQ' },
-  { nome:'Linus Tech Tips',   uploads:'UUXuqSBlHAE6Xw-yeJA0Tunw' },
-  { nome:'Mrwhosetheboss',    uploads:'UUMiJRAwDNSNzuYeN2uWa0pA' },
-  { nome:'Computerphile',     uploads:'UU9-y-6csu5WGm29I7JiVnXg' },
-  { nome:'Two Minute Papers', uploads:'UUbfYPyITQ-7l4upoX8nvctg' }
+  { nome:'Reset',               handle:'@Reset-hub',         channelId:null }, // 1  Reset
+  { nome:'TecMundo',            handle:'@tecmundo',          channelId:null }, // 2  TecMundo
+  { nome:'Loop Infinito',       handle:'@oloopinfinito',     channelId:null }, // 3  Loop Infinito
+  { nome:'Lock Gamer Hardware', handle:'@LockGamer_',        channelId:null }, // 4  Lock Gamer Hardware
+  { nome:'MW Informática',      handle:'@MWinformática',     channelId:null }, // 5  MW Informática (handle com acento — conferir)
+  { nome:'Diolinux',            handle:'@Diolinux',          channelId:'UCEf5U1dB5a2e2S-XUlnhxSA' }, // 6  Diolinux ✔ conferido
+  { nome:'BPV',                 handle:'@BPV',               channelId:null }, // 7  BPV
+  { nome:'Canaltech',           handle:'@canaltech',         channelId:null }, // 8  Canaltech
+  { nome:'Nuno Agonia',         handle:'@nunoagonia',        channelId:null }, // 9  Nuno Agonia
+  { nome:'Bóson Treinamentos',  handle:'@bosontreinamentos', channelId:'UCzOGJclZQvPVgYZIwERsf5g' }, // 10 Bóson Treinamentos ✔ conferido
+  { nome:'Breno Masi',          handle:'@MacMasi',           channelId:null }, // 11 Breno Masi
+  { nome:'macOS & iOS',         handle:'@macOSeiOS',         channelId:null }, // 12 macOS & iOS
+  { nome:'Coisa de Nerd',       handle:'@coisadenerd',       channelId:null }, // 13 Coisa de Nerd
+  { nome:'Tech Alerta',         handle:'@TechAlerta',        channelId:null }, // 14 Tech Alerta
+  { nome:'Luan Pires',          handle:'@luan',              channelId:null }, // 15 Luan Pires
+  { nome:'Gabriel Pato',        handle:'@GabrielPato',       channelId:null }  // 16 Gabriel Pato
 ];
+
+/* quantos dos vídeos mais recentes entram no sorteio (1 = sempre o último) */
+export const RECENT_POOL=6;
 
 export const TECH_NEWS=[
   'IA generativa acelera pipelines de desenvolvimento',

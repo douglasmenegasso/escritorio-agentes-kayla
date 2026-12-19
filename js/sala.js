@@ -1,12 +1,12 @@
 import * as THREE from 'three';
 import { CSS3DRenderer, CSS3DObject } from 'three/addons/renderers/CSS3DRenderer.js';
 import {
-  scene, camera, renderer, RB, BOX, CYL, SPH, CAP, TOR, LATHE, TUBE, std, canvasTex,
+  scene, camera, RB, BOX, CYL, SPH, CAP, TOR, LATHE, TUBE, std, canvasTex,
   screenMat, glowMat, neonMat
 } from './core.js';
 import { M, floorTex } from './materiais.js';
 import { makeCanvas, rr, fitText, clamp, smoothPath, rand, pick, redrawFns, TAU, hhmmss, ddmmyyyy } from './utils.js';
-import { PAINEL_KAYLA, AGENTES, STATION_COUNT, EQUIPES, TECH_CHANNELS, TECH_NEWS } from './config.js';
+import { PAINEL_KAYLA, AGENTES, STATION_COUNT, EQUIPES, TECH_CHANNELS, RECENT_POOL, TECH_NEWS } from './config.js';
 import { TEX, execOrder, execCounts, EXEC_STATUS } from './telas.js';
 
 export const room=new THREE.Group(); scene.add(room);
@@ -64,19 +64,12 @@ for(let i=0;i<6;i++){
 }
 
 /* =====================================================================
-   TELÃO 12 × 4,2 m — dashboard + janela de VÍDEO ao vivo
-   canvas 1280×448  ⇢  106,667 px por metro (pixels quadrados)
+   TELÃO 12 × 4,2 m — CENTRAL DE OPERAÇÕES
+   Três blocos: leitura datada · gráfico · execuções. Sem vídeo aqui.
 ===================================================================== */
 const [panelC,panelX]=makeCanvas(1280,448); const panelTex=canvasTex(panelC);
 const TW=12, TH=4.2, TX=-3.4, TY=3.25;
-const PPU=1280/TW;
 const WALL_Z=-ROOM_D/2+.185;
-/* janela do vídeo em coordenadas de mundo */
-const SLOT={ w:4.4, h:2.475, cx:0.12, cy:3.4925, z:WALL_Z+.012 };
-/* mesma janela em coordenadas do canvas */
-const SX=Math.round((SLOT.cx-SLOT.w/2-(TX-TW/2))*PPU);
-const SY=Math.round((TY+TH/2-(SLOT.cy+SLOT.h/2))*PPU);
-const SW=Math.round(SLOT.w*PPU), SH=Math.round(SLOT.h*PPU);
 
 export function drawPanel(t=0){
   const x=panelX,W=1280,H=448;
@@ -86,58 +79,57 @@ export function drawPanel(t=0){
   const pul=.5+.5*Math.sin(t*3);
   const now=new Date();
 
-  /* ---- cabeçalho com data/hora REAIS ---- */
-  x.textAlign='left'; x.fillStyle='#ffd47e'; x.font='800 27px Unbounded, Arial';
-  x.fillText('CENTRAL DE OPERAÇÕES',22,40);
-  x.fillStyle=`rgba(52,211,153,${.45+.55*pul})`; x.beginPath(); x.arc(28,58,5,0,TAU); x.fill();
-  x.fillStyle='#93a0b8'; x.font='600 14px "Space Grotesk", Arial';
-  x.fillText('AO VIVO · equipe 24/7 · horário do seu sistema',42,63);
-  x.textAlign='right'; x.fillStyle='#ffffff'; x.font='700 34px "Space Grotesk", Arial';
-  x.fillText(hhmmss(now),W-22,40);
-  x.fillStyle='#93a0b8'; x.font='600 15px "Space Grotesk", Arial';
-  x.fillText(ddmmyyyy(now)+' · '+now.toLocaleDateString('pt-BR',{weekday:'long'}),W-22,62);
+  /* cabeçalho com data/hora REAIS */
+  x.textAlign='left'; x.fillStyle='#ffd47e'; x.font='800 32px Unbounded, Arial';
+  x.fillText('CENTRAL DE OPERAÇÕES',26,48);
+  x.fillStyle=`rgba(52,211,153,${.45+.55*pul})`; x.beginPath(); x.arc(30,72,6,0,TAU); x.fill();
+  x.fillStyle='#93a0b8'; x.font='600 17px "Space Grotesk", Arial';
+  x.fillText('AO VIVO · equipe 24/7 · horário do seu sistema',46,78);
+  x.textAlign='right'; x.fillStyle='#ffffff'; x.font='700 44px "Space Grotesk", Arial';
+  x.fillText(hhmmss(now),W-26,52);
+  x.fillStyle='#93a0b8'; x.font='600 19px "Space Grotesk", Arial';
+  x.fillText(ddmmyyyy(now)+' · '+now.toLocaleDateString('pt-BR',{weekday:'long'}),W-26,80);
   x.textAlign='left';
+  x.strokeStyle='rgba(255,255,255,.1)'; x.lineWidth=2; x.beginPath(); x.moveTo(24,94); x.lineTo(W-24,94); x.stroke();
 
-  /* ---- bloco A: leitura datada do Kayla ---- */
-  const AX=20, AW=250;
-  x.fillStyle='rgba(245,185,66,.09)'; rr(x,AX,72,AW,258,10); x.fill();
-  x.strokeStyle='rgba(245,185,66,.4)'; x.lineWidth=2; rr(x,AX,72,AW,258,10); x.stroke();
-  x.fillStyle='#f5b942'; x.font='700 15px "Space Grotesk", Arial'; x.fillText('KAYLA · LEITURA DATADA',AX+14,96);
-  x.fillStyle='#c9a24b'; x.font='600 14px "Space Grotesk", Arial'; x.fillText(PAINEL_KAYLA.leituraEm,AX+14,116);
-  x.fillStyle='#8a93a6'; x.font='500 11px "Space Grotesk", Arial'; x.fillText('retrato congelado · não é tempo real',AX+14,133);
-  x.fillStyle='#93a0b8'; x.font='600 13px "Space Grotesk", Arial'; x.fillText('RECEITA CONFIRMADA',AX+14,158);
-  x.fillStyle='#ffffff'; x.font='700 44px "Space Grotesk", Arial';
-  fitText(x,PAINEL_KAYLA.receita,AW-28); x.fillText(PAINEL_KAYLA.receita,AX+14,196);
+  /* ---- bloco A: leitura DATADA do Kayla ---- */
+  const AX=26, AW=372;
+  x.fillStyle='rgba(245,185,66,.09)'; rr(x,AX,106,AW,318,12); x.fill();
+  x.strokeStyle='rgba(245,185,66,.4)'; x.lineWidth=2; rr(x,AX,106,AW,318,12); x.stroke();
+  x.fillStyle='#f5b942'; x.font='700 17px "Space Grotesk", Arial'; x.fillText('KAYLA · LEITURA DATADA',AX+16,132);
+  x.fillStyle='#c9a24b'; x.font='600 15px "Space Grotesk", Arial'; x.fillText(PAINEL_KAYLA.leituraEm,AX+16,154);
+  x.fillStyle='#8a93a6'; x.font='500 13px "Space Grotesk", Arial'; x.fillText('retrato congelado · não é tempo real',AX+16,174);
+  x.fillStyle='#93a0b8'; x.font='600 16px "Space Grotesk", Arial'; x.fillText('RECEITA CONFIRMADA',AX+16,206);
+  x.fillStyle='#ffffff'; x.font='700 56px "Space Grotesk", Arial';
+  fitText(x,PAINEL_KAYLA.receita,AW-32); x.fillText(PAINEL_KAYLA.receita,AX+16,258);
   const rows=[['SITE',PAINEL_KAYLA.site,'#60a5fa'],['APP',PAINEL_KAYLA.app,'#f5b942'],
     ['CADASTROS',PAINEL_KAYLA.cadastros,'#e879f9'],['PLANOS ATIVOS',{atual:PAINEL_KAYLA.planosAtivos,meta:null},'#34d399']];
   rows.forEach(([n,s,c],i)=>{
-    const y=224+i*27;
-    x.fillStyle='#93a0b8'; x.font='600 13px "Space Grotesk", Arial'; x.fillText(n,AX+14,y);
-    x.textAlign='right'; x.fillStyle='#ffffff'; x.font='700 18px "Space Grotesk", Arial';
-    x.fillText(s.meta?`${s.atual} / ${s.meta}`:String(s.atual),AX+AW-14,y+1); x.textAlign='left';
-    if(s.meta){ x.fillStyle='rgba(255,255,255,.1)'; rr(x,AX+14,y+6,AW-28,4,2); x.fill();
-      x.fillStyle=c; rr(x,AX+14,y+6,Math.max(4,(AW-28)*clamp(s.atual/s.meta,0,1)),4,2); x.fill(); }
+    const y=290+i*34;
+    x.fillStyle='#93a0b8'; x.font='600 15px "Space Grotesk", Arial'; x.fillText(n,AX+16,y);
+    x.textAlign='right'; x.fillStyle='#ffffff'; x.font='700 22px "Space Grotesk", Arial';
+    x.fillText(s.meta?`${s.atual} / ${s.meta}`:String(s.atual),AX+AW-16,y+2); x.textAlign='left';
+    if(s.meta){ x.fillStyle='rgba(255,255,255,.1)'; rr(x,AX+16,y+8,AW-32,5,3); x.fill();
+      x.fillStyle=c; rr(x,AX+16,y+8,Math.max(5,(AW-32)*clamp(s.atual/s.meta,0,1)),5,3); x.fill(); }
   });
 
   /* ---- bloco B: gráfico da leitura ---- */
-  const BX=286, BW=250;
-  x.fillStyle='rgba(255,255,255,.035)'; rr(x,BX,72,BW,258,10); x.fill();
-  x.strokeStyle='rgba(255,255,255,.09)'; x.lineWidth=1.5; rr(x,BX,72,BW,258,10); x.stroke();
-  x.fillStyle='#93a0b8'; x.font='600 14px "Space Grotesk", Arial'; x.fillText('RECEITA NO PERÍODO',BX+14,96);
-  x.fillStyle='#34d399'; rr(x,BX+14,104,14,7,3); x.fill();
-  x.fillStyle='#c6d0e2'; x.font='500 12px "Space Grotesk", Arial'; x.fillText('receita',BX+34,112);
-  x.strokeStyle='#f5b942'; x.lineWidth=2.5; x.setLineDash([6,4]);
-  x.beginPath(); x.moveTo(BX+108,108); x.lineTo(BX+126,108); x.stroke(); x.setLineDash([]);
-  x.fillStyle='#c6d0e2'; x.fillText('tendência',BX+132,112);
+  const BX=418, BW=390, PY=150, PH=232;
+  x.fillStyle='#93a0b8'; x.font='600 18px "Space Grotesk", Arial'; x.fillText('RECEITA NO PERÍODO',BX,132);
+  x.fillStyle='#34d399'; rr(x,BX+228,120,16,9,3); x.fill();
+  x.fillStyle='#c6d0e2'; x.font='500 15px "Space Grotesk", Arial'; x.fillText('receita',BX+250,130);
+  x.strokeStyle='#f5b942'; x.lineWidth=3; x.setLineDash([7,5]);
+  x.beginPath(); x.moveTo(BX+312,125); x.lineTo(BX+332,125); x.stroke(); x.setLineDash([]);
+  x.fillStyle='#c6d0e2'; x.fillText('tendência',BX+338,130);
   const d=PAINEL_KAYLA.grafico, maxV=Math.max(...d,1), niceMax=Math.max(10,Math.ceil(maxV/10)*10);
-  const PX=BX+48, PW=BW-64, PY=132, PH=158;
+  const PX=BX+48, PW=BW-58;
   for(let i=0;i<=3;i++){
     const y=PY+PH*i/3, val=niceMax*(1-i/3);
     x.strokeStyle='rgba(255,255,255,.08)'; x.lineWidth=1; x.beginPath(); x.moveTo(PX,y); x.lineTo(PX+PW,y); x.stroke();
-    x.textAlign='right'; x.fillStyle='#6e7a92'; x.font='500 11px "Space Grotesk", Arial';
-    x.fillText('R$ '+Math.round(val),PX-8,y+4); x.textAlign='left';
+    x.textAlign='right'; x.fillStyle='#6e7a92'; x.font='500 15px "Space Grotesk", Arial';
+    x.fillText('R$ '+Math.round(val),PX-10,y+5); x.textAlign='left';
   }
-  const pts=d.map((v,i)=>[PX+8+(PW-16)*i/(d.length-1),PY+PH-10-(PH-22)*v/niceMax]);
+  const pts=d.map((v,i)=>[PX+10+(PW-20)*i/(d.length-1),PY+PH-12-(PH-26)*v/niceMax]);
   const ag=x.createLinearGradient(0,PY,0,PY+PH);
   ag.addColorStop(0,'rgba(52,211,153,.45)'); ag.addColorStop(1,'rgba(52,211,153,0)');
   x.beginPath(); smoothPath(x,pts); x.lineTo(pts[pts.length-1][0],PY+PH); x.lineTo(pts[0][0],PY+PH);
@@ -145,80 +137,51 @@ export function drawPanel(t=0){
   const n=d.length; let sx=0,sy=0,sxy=0,sxx=0;
   d.forEach((v,i)=>{ sx+=i; sy+=v; sxy+=i*v; sxx+=i*i; });
   const slope=(n*sxy-sx*sy)/(n*sxx-sx*sx||1), inter=(sy-slope*sx)/n;
-  const ty=i=>PY+PH-10-(PH-22)*clamp(inter+slope*i,0,niceMax)/niceMax;
-  x.strokeStyle='rgba(245,185,66,.85)'; x.lineWidth=2.5; x.setLineDash([7,5]);
+  const ty=i=>PY+PH-12-(PH-26)*clamp(inter+slope*i,0,niceMax)/niceMax;
+  x.strokeStyle='rgba(245,185,66,.85)'; x.lineWidth=3; x.setLineDash([9,6]);
   x.beginPath(); x.moveTo(pts[0][0],ty(0)); x.lineTo(pts[n-1][0],ty(n-1)); x.stroke(); x.setLineDash([]);
-  x.beginPath(); smoothPath(x,pts); x.strokeStyle='#34d399'; x.lineWidth=3.5;
+  x.beginPath(); smoothPath(x,pts); x.strokeStyle='#34d399'; x.lineWidth=4.5;
   x.lineJoin='round'; x.lineCap='round'; x.stroke();
   pts.forEach((p,i)=>{ x.fillStyle=i===n-1?'#d1fae5':'#6ee7b7';
-    x.beginPath(); x.arc(p[0],p[1],i===n-1?5:2.6,0,TAU); x.fill(); });
+    x.beginPath(); x.arc(p[0],p[1],i===n-1?6:3.2,0,TAU); x.fill(); });
   const lp=pts[n-1];
-  x.font='700 15px "Space Grotesk", Arial';
-  const tw=x.measureText(PAINEL_KAYLA.receita).width+18;
-  const tagX=clamp(lp[0]-tw-10,PX,PX+PW-tw), tagY=clamp(lp[1]-30,PY+2,PY+PH-30);
-  rr(x,tagX,tagY,tw,24,7); x.fillStyle='rgba(6,26,20,.95)'; x.fill();
-  x.strokeStyle='rgba(52,211,153,.75)'; x.lineWidth=1.6; rr(x,tagX,tagY,tw,24,7); x.stroke();
-  x.fillStyle='#a7f3d0'; x.textAlign='center'; x.fillText(PAINEL_KAYLA.receita,tagX+tw/2,tagY+17);
-  x.textAlign='left'; x.fillStyle='#6e7a92'; x.font='500 11px "Space Grotesk", Arial';
+  x.font='700 19px "Space Grotesk", Arial';
+  const tw=x.measureText(PAINEL_KAYLA.receita).width+22;
+  const tagX=clamp(lp[0]-tw-12,PX,PX+PW-tw), tagY=clamp(lp[1]-36,PY+2,PY+PH-36);
+  rr(x,tagX,tagY,tw,28,8); x.fillStyle='rgba(6,26,20,.95)'; x.fill();
+  x.strokeStyle='rgba(52,211,153,.75)'; x.lineWidth=2; rr(x,tagX,tagY,tw,28,8); x.stroke();
+  x.fillStyle='#a7f3d0'; x.textAlign='center'; x.fillText(PAINEL_KAYLA.receita,tagX+tw/2,tagY+20);
+  x.textAlign='left'; x.fillStyle='#6e7a92'; x.font='500 15px "Space Grotesk", Arial';
   const xl=PAINEL_KAYLA.eixoX;
-  x.fillText(xl[0],PX,PY+PH+18);
-  x.textAlign='center'; x.fillText(xl[1],PX+PW/2,PY+PH+18);
-  x.textAlign='right'; x.fillText(xl[2],PX+PW,PY+PH+18); x.textAlign='left';
+  x.fillText(xl[0],PX,PY+PH+26);
+  x.textAlign='center'; x.fillText(xl[1],PX+PW/2,PY+PH+26);
+  x.textAlign='right'; x.fillText(xl[2],PX+PW,PY+PH+26); x.textAlign='left';
 
   /* ---- bloco C: execuções ao vivo ---- */
-  const CX=552, CW=218;
-  x.fillStyle='rgba(79,216,255,.07)'; rr(x,CX,72,CW,258,10); x.fill();
-  x.strokeStyle='rgba(79,216,255,.32)'; x.lineWidth=1.6; rr(x,CX,72,CW,258,10); x.stroke();
-  x.fillStyle='#8fe8f5'; x.font='700 14px "Space Grotesk", Arial'; x.fillText('EXECUÇÕES AGORA',CX+12,96);
+  const CX=830, CW=W-CX-26;
+  x.fillStyle='rgba(79,216,255,.07)'; rr(x,CX,106,CW,318,12); x.fill();
+  x.strokeStyle='rgba(79,216,255,.35)'; x.lineWidth=2; rr(x,CX,106,CW,318,12); x.stroke();
+  x.fillStyle='#8fe8f5'; x.font='700 18px "Space Grotesk", Arial'; x.fillText('EXECUÇÕES AGORA',CX+16,132);
   const cc=execCounts();
-  x.fillStyle='#93a0b8'; x.font='500 11px "Space Grotesk", Arial';
-  x.fillText(`${cc.ex} ativas · ${cc.fi} na fila · ${cc.ok} ok`,CX+12,113);
-  execOrder().slice(0,4).forEach((e,i)=>{
-    const y=124+i*50, st=EXEC_STATUS[e.status], cor=EQUIPES[e.equipe].cor;
-    x.fillStyle='rgba(255,255,255,.05)'; rr(x,CX+10,y,CW-20,42,7); x.fill();
-    x.fillStyle=cor; rr(x,CX+10,y,3,42,2); x.fill();
-    x.fillStyle=cor; x.font='700 12px "Space Grotesk", Arial'; x.fillText(e.nome,CX+20,y+15);
-    x.textAlign='right'; x.fillStyle=st.cor; x.font='700 9px "Space Grotesk", Arial';
-    x.fillText(st.txt.toUpperCase(),CX+CW-18,y+15); x.textAlign='left';
-    x.fillStyle='#dbe3f0'; x.font='500 11px "Space Grotesk", Arial';
-    fitText(x,e.titulo,CW-40); x.fillText(e.titulo,CX+20,y+30);
-    x.fillStyle='rgba(255,255,255,.1)'; rr(x,CX+20,y+34,CW-46,4,2); x.fill();
-    x.fillStyle=st.cor; rr(x,CX+20,y+34,Math.max(3,(CW-46)*e.prog),4,2); x.fill();
+  x.textAlign='right'; x.fillStyle='#93a0b8'; x.font='600 15px "Space Grotesk", Arial';
+  x.fillText(`${cc.ex} ativas · ${cc.fi} fila · ${cc.ok} ok`,CX+CW-16,132); x.textAlign='left';
+  execOrder().slice(0,5).forEach((e,i)=>{
+    const y=148+i*54, st=EXEC_STATUS[e.status], cor=EQUIPES[e.equipe].cor;
+    x.fillStyle='rgba(255,255,255,.045)'; rr(x,CX+14,y,CW-28,46,8); x.fill();
+    x.fillStyle=cor; rr(x,CX+14,y,4,46,2); x.fill();
+    x.fillStyle=cor; x.font='700 16px "Space Grotesk", Arial'; x.fillText(e.nome,CX+28,y+19);
+    x.textAlign='right'; x.fillStyle=st.cor; x.font='700 12px "Space Grotesk", Arial';
+    x.fillText(st.txt.toUpperCase(),CX+CW-28,y+19); x.textAlign='left';
+    x.fillStyle='#dbe3f0'; x.font='500 16px "Space Grotesk", Arial';
+    fitText(x,e.titulo,CW-150); x.fillText(e.titulo,CX+28,y+38);
+    x.fillStyle='rgba(255,255,255,.1)'; rr(x,CX+CW-140,y+28,110,6,3); x.fill();
+    x.fillStyle=st.cor; rr(x,CX+CW-140,y+28,Math.max(4,110*e.prog),6,3); x.fill();
   });
 
-  /* ---- janela do vídeo: moldura + fallback animado (se o embed falhar) ---- */
-  const hue=(t*10)%360;
-  const vg=x.createLinearGradient(SX,SY,SX+SW,SY+SH);
-  vg.addColorStop(0,`hsl(${hue},55%,20%)`); vg.addColorStop(1,`hsl(${(hue+80)%360},60%,10%)`);
-  x.fillStyle=vg; x.fillRect(SX,SY,SW,SH);
-  x.fillStyle='rgba(255,255,255,.06)';
-  for(let i=0;i<4;i++){ x.beginPath(); x.arc(SX+70+i*110,SY+SH*.55+Math.sin(t*.9+i)*22,30+i*8,0,TAU); x.fill(); }
-  x.fillStyle='rgba(255,255,255,.92)'; x.font='800 40px Unbounded, Arial'; x.fillText('TECH',SX+26,SY+72);
-  x.fillStyle='#f5b942'; x.font='700 17px "Space Grotesk", Arial'; x.fillText('AO VIVO',SX+28,SY+98);
-  x.fillStyle='#e6ecf7'; x.font='600 18px "Space Grotesk", Arial';
-  fitText(x,TECH_NEWS[Math.floor(t/5)%TECH_NEWS.length],SW-56);
-  x.fillText(TECH_NEWS[Math.floor(t/5)%TECH_NEWS.length],SX+28,SY+SH-42);
-  const scan=SY+((t*60)%SH);
-  x.fillStyle='rgba(79,216,255,.10)'; x.fillRect(SX,scan,SW,3);
-  x.strokeStyle='rgba(245,185,66,.85)'; x.lineWidth=4; x.strokeRect(SX-2,SY-2,SW+4,SH+4);
-  x.fillStyle='#ffd47e'; x.font='700 13px "Space Grotesk", Arial';
-  x.fillText('▶ CANAL TECH AO VIVO · '+videoState.channelName,SX,SY+SH+18);
-
-  /* ---- rodapé: ticker de tecnologia + resumo ---- */
-  x.fillStyle='rgba(10,14,22,.75)'; x.fillRect(20,352,W-40,44);
-  x.fillStyle='#f5b942'; x.fillRect(20,352,132,44);
-  x.fillStyle='#12151d'; x.font='700 17px "Space Grotesk", Arial';
-  x.fillText('TECH',36,372); x.fillText('AGORA',36,390);
-  const msg=TECH_NEWS.join('   •   ')+'   •   ';
-  x.font='600 20px "Space Grotesk", Arial';
-  const mw=x.measureText(msg).width, off=(t*70)%mw;
-  x.save(); x.beginPath(); x.rect(160,352,W-186,44); x.clip();
-  x.fillStyle='#f2f5fa'; x.fillText(msg,168-off,381); x.fillText(msg,168-off+mw,381);
-  x.restore();
-  x.fillStyle='#6e7a92'; x.font='500 14px "Space Grotesk", Arial';
-  x.fillText(`${AGENTES.length} agentes 24/7 · ${STATION_COUNT} estações · ${PAINEL_KAYLA.rodape}`,22,424);
-  x.textAlign='right'; x.fillStyle='#6e7a92';
-  x.fillText('métricas Kayla = leitura datada · resto ao vivo',W-22,424); x.textAlign='left';
+  x.fillStyle='#6e7a92'; x.font='500 15px "Space Grotesk", Arial';
+  x.fillText(`${AGENTES.length} agentes 24/7 · ${STATION_COUNT} estações · ${PAINEL_KAYLA.rodape}`,26,H-16);
+  x.textAlign='right';
+  x.fillText('métricas Kayla = leitura datada · resto ao vivo',W-26,H-16); x.textAlign='left';
   panelTex.needsUpdate=true;
 }
 {
@@ -232,91 +195,6 @@ export function drawPanel(t=0){
     const m=new THREE.Mesh(BOX(TW+.4,.04,.04),neonMat); m.position.set(TX+dx,TY+dy,-ROOM_D/2+.16); room.add(m); });
   [[-TW/2-.1],[TW/2+.1]].forEach(([dx])=>{
     const m=new THREE.Mesh(BOX(.04,TH+.34,.04),neonMat); m.position.set(TX+dx,TY,-ROOM_D/2+.16); room.add(m); });
-}
-
-/* =====================================================================
-   VÍDEO DO YOUTUBE PROJETADO EXATAMENTE SOBRE A JANELA DO TELÃO
-   (CSS3DRenderer: 1 iframe, custo desprezível; some quando não visível)
-===================================================================== */
-export const videoState={ on:true, ready:false, channelName:'—', url:'', index:1 };
-let cssRenderer=null, cssScene=null, cssObj=null, layer=null, frameEl=null, iframe=null;
-let lastSig='';
-const _c1=new THREE.Vector3(), _c2=new THREE.Vector3(), _cam=new THREE.Vector3();
-
-function pickVideo(){
-  const ch=pick(TECH_CHANNELS);
-  const idx=1+Math.floor(Math.random()*6);   /* uploads recentes */
-  videoState.channelName=ch.nome;
-  videoState.index=idx;
-  videoState.url=`https://www.youtube-nocookie.com/embed/videoseries?list=${ch.uploads}&index=${idx}` +
-    `&autoplay=1&mute=1&controls=1&rel=0&modestbranding=1&playsinline=1&loop=1`;
-  return videoState.url;
-}
-export function initVideo(){
-  if(cssRenderer) return;
-  layer=document.createElement('div');
-  layer.id='videoLayer';
-  document.body.appendChild(layer);
-
-  cssRenderer=new CSS3DRenderer();
-  cssRenderer.setSize(innerWidth,innerHeight);
-  cssRenderer.domElement.style.position='absolute';
-  cssRenderer.domElement.style.top='0';
-  cssRenderer.domElement.style.left='0';
-  cssRenderer.domElement.style.pointerEvents='none';
-  layer.appendChild(cssRenderer.domElement);
-
-  frameEl=document.createElement('div');
-  frameEl.className='yt-frame';
-  frameEl.style.pointerEvents='auto';
-  iframe=document.createElement('iframe');
-  iframe.setAttribute('allow','autoplay; encrypted-media; picture-in-picture; fullscreen');
-  iframe.setAttribute('allowfullscreen','');
-  iframe.setAttribute('frameborder','0');
-  iframe.setAttribute('referrerpolicy','strict-origin-when-cross-origin');
-  iframe.setAttribute('title','Canal de tecnologia ao vivo no telão');
-  iframe.src=pickVideo();
-  frameEl.appendChild(iframe);
-
-  cssScene=new THREE.Scene();
-  cssObj=new CSS3DObject(frameEl);
-  cssObj.position.set(SLOT.cx,SLOT.cy,SLOT.z);
-  cssObj.scale.setScalar(SLOT.w/1280);
-  cssScene.add(cssObj);
-  videoState.ready=true;
-}
-export function shuffleVideo(){
-  if(!iframe) return;
-  iframe.src=pickVideo();
-  drawPanel(0);
-}
-export function setVideoOn(on){
-  videoState.on=on;
-  if(layer) layer.style.display=on?'':'none';
-}
-export function resizeVideo(){ if(cssRenderer) cssRenderer.setSize(innerWidth,innerHeight); lastSig=''; }
-export function openVideoExternal(){
-  const u=videoState.url
-    ? videoState.url.replace('youtube-nocookie.com/embed/videoseries','youtube.com/playlist')
-    : 'https://www.youtube.com/results?search_query=tecnologia+not%C3%ADcias+hoje';
-  window.open(u,'_blank','noopener');
-}
-export function updateVideo(){
-  if(!cssRenderer||!videoState.on){ if(layer) layer.style.display='none'; return; }
-  camera.getWorldPosition(_cam);
-  const facing=_cam.z-SLOT.z;                 /* normal da parede = +Z */
-  _c1.set(SLOT.cx-SLOT.w/2,SLOT.cy,SLOT.z).project(camera);
-  _c2.set(SLOT.cx+SLOT.w/2,SLOT.cy,SLOT.z).project(camera);
-  const wpx=Math.abs(_c2.x-_c1.x)*innerWidth*.5;
-  const onScreen=Math.max(_c1.x,_c2.x)>-1.15 && Math.min(_c1.x,_c2.x)<1.15;
-  const visible=facing>1.2 && wpx>70 && onScreen && !document.hidden;
-  layer.style.display=visible?'':'none';
-  if(!visible) return;
-  const e=camera.matrixWorld.elements;
-  const sig=`${e[12].toFixed(3)},${e[13].toFixed(3)},${e[14].toFixed(3)},${camera.zoom.toFixed(4)},${innerWidth}x${innerHeight}`;
-  if(sig===lastSig) return;
-  lastSig=sig;
-  cssRenderer.render(cssScene,camera);
 }
 drawPanel(); redrawFns.push(()=>drawPanel(0));
 
@@ -400,41 +278,322 @@ artFrame(.85,1.1,5.3,3.4,(x,w,h)=>{ x.fillStyle='#141a26'; x.fillRect(0,0,w,h);
   x.fillStyle='#9aa5ba'; x.font='600 26px "Space Grotesk", Arial'; x.fillText('KAYLA',w/2,h*.78);
   x.strokeStyle='rgba(245,185,66,.5)'; x.lineWidth=4; x.strokeRect(14,14,w-28,h-28); });
 
-const [tvC,tvX]=makeCanvas(384,216); const tvTex=canvasTex(tvC);
-const TV_HEADLINES=['Kayla cresce: 6 lojas ativas no app','Conselho debate expansão multi-cliente',
-  'DJC Notícias: boletim especial das 21h','Automação de e-mails ganha novos agentes'];
+/* =====================================================================
+   TV DA DJC — 5,00 × 2,8125 m (16:9), entre o relógio (z -3.4)
+   e os quadros (z 4.2 / 5.3). Aqui é que passa o vídeo de tecnologia.
+===================================================================== */
+const TV={ w:5.0, h:2.8125, x:-ROOM_W/2+.1, y:3.55, z:0.35 };
+const [tvC,tvX]=makeCanvas(640,360); const tvTex=canvasTex(tvC);
 export function drawTV(t){
-  const x=tvX,W=384,H=216;
-  const hue=(t*6)%360;
+  const x=tvX,W=640,H=360;
+  const hue=(t*7)%360;
   const g=x.createLinearGradient(0,0,W,H);
-  g.addColorStop(0,`hsl(${hue},52%,26%)`); g.addColorStop(1,`hsl(${(hue+70)%360},58%,16%)`);
+  g.addColorStop(0,`hsl(${hue},54%,24%)`); g.addColorStop(1,`hsl(${(hue+80)%360},60%,13%)`);
   x.fillStyle=g; x.fillRect(0,0,W,H);
+  x.fillStyle='rgba(255,255,255,.055)';
+  for(let i=0;i<5;i++){ x.beginPath(); x.arc(90+i*120,190+Math.sin(t*.8+i)*30,40+i*9,0,TAU); x.fill(); }
   x.textAlign='left';
-  x.fillStyle='#fff'; x.font='800 30px Unbounded, Arial'; x.fillText('DJC',22,56);
-  x.fillStyle='#f5b942'; x.font='600 17px "Space Grotesk", Arial'; x.fillText('NOTÍCIAS',24,78);
+  x.fillStyle='#ffffff'; x.font='800 54px Unbounded, Arial'; x.fillText('DJC',34,92);
+  x.fillStyle='#f5b942'; x.font='600 25px "Space Grotesk", Arial'; x.fillText('NOTÍCIAS · CANAL TECH',36,124);
   const pul=.5+.5*Math.sin(t*4);
-  x.fillStyle=`rgba(239,68,68,${.5+.5*pul})`; rr(x,W-100,20,80,26,6); x.fill();
-  x.fillStyle='#fff'; x.font='700 14px "Space Grotesk", Arial'; x.fillText('● AO VIVO',W-92,38);
-  x.textAlign='right'; x.fillStyle='rgba(255,255,255,.85)'; x.font='600 15px "Space Grotesk", Arial';
-  x.fillText(hhmmss(),W-20,78); x.textAlign='left';
-  x.fillStyle='rgba(10,14,22,.82)'; x.fillRect(0,H-44,W,44);
-  x.fillStyle='#f5b942'; x.fillRect(0,H-44,84,44);
-  x.fillStyle='#12151d'; x.font='700 15px "Space Grotesk", Arial'; x.fillText('ÚLTIMA',10,H-26); x.fillText('HORA',10,H-9);
-  const msg=TV_HEADLINES[Math.floor(t/6)%TV_HEADLINES.length]+'   •   '+TV_HEADLINES[(Math.floor(t/6)+1)%TV_HEADLINES.length]+'   •   ';
-  x.font='600 18px "Space Grotesk", Arial'; const mw=x.measureText(msg).width, off=(t*60)%mw;
-  x.save(); x.beginPath(); x.rect(88,H-44,W-92,44); x.clip();
-  x.fillStyle='#f2f5fa'; x.fillText(msg,94-off,H-16); x.fillText(msg,94-off+mw,H-16);
+  x.fillStyle=`rgba(239,68,68,${.5+.5*pul})`; rr(x,W-168,30,138,40,9); x.fill();
+  x.fillStyle='#fff'; x.font='700 21px "Space Grotesk", Arial'; x.fillText('● AO VIVO',W-152,57);
+  x.textAlign='right'; x.fillStyle='rgba(255,255,255,.9)'; x.font='700 30px "Space Grotesk", Arial';
+  x.fillText(hhmmss(),W-30,116);
+  x.fillStyle='rgba(255,255,255,.6)'; x.font='500 17px "Space Grotesk", Arial';
+  x.fillText(ddmmyyyy(),W-30,142); x.textAlign='left';
+  x.fillStyle='#e9eff9'; x.font='600 25px "Space Grotesk", Arial';
+  const head=videoState.title || TECH_NEWS[Math.floor(t/6)%TECH_NEWS.length];
+  fitText(x,head,W-70); x.fillText(head,34,236);
+  x.fillStyle='#9fb4d8'; x.font='500 18px "Space Grotesk", Arial';
+  fitText(x,videoState.channelName?`${videoState.channelName} · ${videoState.handle}`:'sintonizando canal de tecnologia…',W-70);
+  x.fillText(videoState.channelName?`${videoState.channelName} · ${videoState.handle}`:'sintonizando canal de tecnologia…',34,266);
+  const scan=(t*90)%H;
+  x.fillStyle='rgba(79,216,255,.09)'; x.fillRect(0,scan,W,4);
+  x.fillStyle='rgba(10,14,22,.84)'; x.fillRect(0,H-64,W,64);
+  x.fillStyle='#f5b942'; x.fillRect(0,H-64,124,64);
+  x.fillStyle='#12151d'; x.font='700 21px "Space Grotesk", Arial';
+  x.fillText('ÚLTIMA',16,H-38); x.fillText('HORA',16,H-14);
+  const msg=TECH_NEWS.join('   •   ')+'   •   ';
+  x.font='600 24px "Space Grotesk", Arial';
+  const mw=x.measureText(msg).width, off=(t*80)%mw;
+  x.save(); x.beginPath(); x.rect(132,H-64,W-140,64); x.clip();
+  x.fillStyle='#f2f5fa'; x.fillText(msg,142-off,H-24); x.fillText(msg,142-off+mw,H-24);
   x.restore();
   tvTex.needsUpdate=true;
 }
-drawTV(0);
 {
-  const g=new THREE.Group(); g.position.set(-ROOM_W/2+.1,3.05,1.6); g.rotation.y=Math.PI/2; room.add(g);
-  const f=new THREE.Mesh(RB(2.2,1.32,.09,.03),M.dark); g.add(f);
-  const s=new THREE.Mesh(new THREE.PlaneGeometry(2.06,1.16),screenMat(tvTex)); s.position.z=.055; g.add(s);
-  const sb=new THREE.Mesh(RB(1.3,.11,.09,.04),M.dark); sb.position.set(0,-.8,.055); g.add(sb);
-  const sbg=new THREE.Mesh(BOX(1.1,.018,.018),neonMat); sbg.position.set(0,-.8,.11); g.add(sbg);
+  const g=new THREE.Group(); g.position.set(TV.x,TV.y,TV.z); g.rotation.y=Math.PI/2; room.add(g);
+  const mount=new THREE.Mesh(BOX(1.2,.6,.08),M.trim); mount.position.set(0,0,-.05); g.add(mount);
+  const f=new THREE.Mesh(RB(TV.w+.18,TV.h+.18,.10,.03),M.dark); g.add(f);
+  const lip=new THREE.Mesh(RB(TV.w+.05,TV.h+.05,.03,.015),std({color:0x14181f,roughness:.45,metalness:.5}));
+  lip.position.z=.045; g.add(lip);
+  const s=new THREE.Mesh(new THREE.PlaneGeometry(TV.w,TV.h),screenMat(tvTex)); s.position.z=.058; g.add(s);
+  const bar=new THREE.Mesh(BOX(TV.w+.22,.04,.04),glowMat(0x4fd8ff,2.2));
+  bar.position.set(0,-(TV.h/2+.12),.05); g.add(bar);
+  const [lc,lx]=makeCanvas(512,64);
+  const drawLabel=()=>{ lx.clearRect(0,0,512,64);
+    lx.fillStyle='#0d1119'; rr(lx,2,2,508,60,12); lx.fill();
+    lx.strokeStyle='#4fd8ff'; lx.lineWidth=3; rr(lx,2,2,508,60,12); lx.stroke();
+    lx.textAlign='center'; lx.fillStyle='#d6f3ff'; lx.font='700 30px "Space Grotesk", Arial';
+    lx.fillText('DJC · CANAL TECH AO VIVO',256,42); ltex.needsUpdate=true; };
+  const ltex=canvasTex(lc); drawLabel(); redrawFns.push(drawLabel);
+  const plate=new THREE.Mesh(new THREE.PlaneGeometry(2.4,.3),
+    new THREE.MeshBasicMaterial({map:ltex,transparent:true,toneMapped:false}));
+  plate.position.set(0,-(TV.h/2+.34),.055); g.add(plate);
 }
+
+/* =====================================================================
+   VÍDEO NA TV DA DJC
+   Canais = inscrições do Douglas (js/config.js). Nenhum ID inventado:
+   o handle é resolvido no próprio YouTube, o nome é conferido e o feed
+   oficial de uploads define quais são os vídeos MAIS RECENTES.
+===================================================================== */
+export const videoState={
+  on:true, ready:false, muted:true, busy:false,
+  channelName:'', handle:'', videoId:'', title:'', published:'',
+  url:'', status:'sintonizando…', warn:'', onUpdate:null
+};
+let cssRenderer=null, cssScene=null, cssObj=null, layer=null, frameEl=null, iframe=null;
+let lastSig='', lastHandle='', token=0;
+const _p=new THREE.Vector3(), _cam=new THREE.Vector3();
+const CH_CACHE='jvch1_', FEED_CACHE='jvfd1_', FEED_TTL=30*60*1000;
+
+function notify(){ if(typeof videoState.onUpdate==='function') videoState.onUpdate(); }
+function ytCommand(func,args){
+  if(!iframe||!iframe.contentWindow) return;
+  try{ iframe.contentWindow.postMessage(JSON.stringify({event:'command',func,args:args||[]}),'*'); }catch(_){}
+}
+addEventListener('message',ev=>{
+  if(typeof ev.data!=='string') return;
+  try{
+    const d=JSON.parse(ev.data);
+    const vid=d&&d.info&&d.info.videoData&&d.info.videoData.video_id;
+    if(vid&&vid!==videoState.videoId){ videoState.videoId=vid; notify(); }
+  }catch(_){}
+});
+
+/* ---- rede com timeout + dois leitores públicos (só na 1ª visita) ---- */
+const READERS=[
+  u=>'https://api.allorigins.win/raw?url='+encodeURIComponent(u),
+  u=>'https://r.jina.ai/'+u
+];
+async function fetchText(url,ms){
+  const ctl=new AbortController();
+  const timer=setTimeout(()=>ctl.abort(),ms||9000);
+  try{
+    const r=await fetch(url,{signal:ctl.signal,cache:'no-store'});
+    if(!r.ok) throw new Error('http '+r.status);
+    return await r.text();
+  } finally { clearTimeout(timer); }
+}
+async function readThrough(url,ms){
+  for(const make of READERS){
+    try{ const t=await fetchText(make(url),ms); if(t&&t.length>200) return t; }catch(_){}
+  }
+  return null;
+}
+function norm(s){
+  return (s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'')
+    .replace(/[^a-z0-9]+/g,' ').trim();
+}
+function nameMatches(expected,found){
+  const a=norm(expected), b=norm(found);
+  if(!a||!b) return false;
+  if(a.includes(b)||b.includes(a)) return true;
+  const ta=a.split(' ').filter(w=>w.length>=4);
+  return ta.some(w=>b.includes(w));
+}
+function lsGet(k){ try{ return localStorage.getItem(k); }catch(_){ return null; } }
+function lsSet(k,v){ try{ localStorage.setItem(k,v); }catch(_){} }
+
+async function resolveChannel(ch){
+  if(ch.channelId) return { id:ch.channelId, title:ch.nome };
+  const raw=lsGet(CH_CACHE+ch.handle);
+  if(raw){ try{ const o=JSON.parse(raw); if(o&&o.id) return o; }catch(_){} }
+  const txt=await readThrough('https://www.youtube.com/'+encodeURIComponent(ch.handle),9000);
+  if(!txt) return null;
+  const m=txt.match(/"(?:channelId|externalId)"\s*:\s*"(UC[0-9A-Za-z_-]{22})"/)
+        || txt.match(/\/channel\/(UC[0-9A-Za-z_-]{22})/);
+  if(!m) return null;
+  const tm=txt.match(/<meta property="og:title" content="([^"]+)"/)
+        || txt.match(/<title>([^<]+)<\/title>/)
+        || txt.match(/^Title:\s*(.+)$/m);
+  const title=tm?tm[1].replace(/\s*-\s*YouTube\s*$/,'').trim():'';
+  const out={ id:m[1], title:title||ch.nome, ok:nameMatches(ch.nome,title) };
+  lsSet(CH_CACHE+ch.handle,JSON.stringify(out));
+  return out;
+}
+function parseFeed(txt){
+  const out=[];
+  const entries=txt.match(/<entry>[\s\S]*?<\/entry>/g);
+  if(entries){
+    entries.forEach(e=>{
+      const id=(e.match(/<yt:videoId>([^<]+)<\/yt:videoId>/)||[])[1];
+      const ti=(e.match(/<title>([^<]*)<\/title>/)||[])[1];
+      const pu=(e.match(/<published>([^<]+)<\/published>/)||[])[1];
+      if(id) out.push({id:id.trim(),title:(ti||'').trim(),published:pu||''});
+    });
+  }
+  if(!out.length){
+    const ids=txt.match(/watch\?v=([0-9A-Za-z_-]{11})/g)||[];
+    const seen=new Set();
+    ids.forEach(s=>{ const id=s.slice(-11); if(!seen.has(id)){ seen.add(id); out.push({id,title:'',published:''}); } });
+  }
+  return out;
+}
+async function recentUploads(ch){
+  const res=await resolveChannel(ch);
+  if(!res) return { err:'handle não resolvido', list:null, res:null };
+  if(res.ok===false) return { err:'nome do canal não confere', list:null, res };
+  const key=FEED_CACHE+res.id;
+  const raw=lsGet(key);
+  if(raw){
+    try{
+      const o=JSON.parse(raw);
+      if(o&&o.t&&(Date.now()-o.t)<FEED_TTL&&Array.isArray(o.list)&&o.list.length)
+        return { err:null, list:o.list, res };
+    }catch(_){}
+  }
+  const txt=await readThrough('https://www.youtube.com/feeds/videos.xml?channel_id='+res.id,9000);
+  const list=txt?parseFeed(txt):null;
+  if(list&&list.length){ lsSet(key,JSON.stringify({t:Date.now(),list})); return { err:null, list, res }; }
+  return { err:'feed indisponível', list:null, res };
+}
+function embedUrl(videoId,uploads,index){
+  const base='https://www.youtube-nocookie.com/embed/'+videoId;
+  const q=['autoplay=1','mute=1','controls=1','rel=0','modestbranding=1','playsinline=1','enablejsapi=1'];
+  if(uploads) q.push('list='+uploads,'index='+index);
+  return base+'?'+q.join('&');
+}
+function playlistUrl(uploads,index){
+  return 'https://www.youtube-nocookie.com/embed/videoseries?list='+uploads+'&index='+index+
+    '&autoplay=1&mute=1&controls=1&rel=0&modestbranding=1&playsinline=1&enablejsapi=1';
+}
+function pickChannel(){
+  const pool=TECH_CHANNELS.filter(c=>c.handle!==lastHandle);
+  return pick(pool.length?pool:TECH_CHANNELS);
+}
+async function tune(ch){
+  const my=++token;
+  videoState.busy=true; videoState.warn='';
+  videoState.channelName=ch.nome; videoState.handle=ch.handle;
+  videoState.title=''; videoState.published=''; videoState.videoId='';
+  videoState.status='sintonizando '+ch.nome+'…'; notify();
+
+  const r=await recentUploads(ch);
+  if(my!==token) return;                       /* outra troca assumiu */
+  const uploads=r.res?('UU'+r.res.id.slice(2)):null;
+
+  if(r.list&&r.list.length){
+    const pool=r.list.slice(0,Math.max(1,RECENT_POOL));
+    const i=Math.floor(Math.random()*pool.length);
+    const v=pool[i];
+    videoState.videoId=v.id; videoState.title=v.title; videoState.published=v.published;
+    videoState.url=embedUrl(v.id,uploads,i+1);
+    videoState.status='no ar · '+ch.nome;
+    if(r.res&&r.res.title&&r.res.title!==ch.nome) videoState.channelName=r.res.title;
+  } else if(uploads){
+    const i=1+Math.floor(Math.random()*Math.max(1,RECENT_POOL));
+    videoState.url=playlistUrl(uploads,i);
+    videoState.status='no ar (playlist de uploads) · '+ch.nome;
+    videoState.warn=r.err||'';
+  } else {
+    videoState.url='';
+    videoState.status='sem sinal · '+ch.nome;
+    videoState.warn=r.err||'não resolvido';
+  }
+  if(videoState.url&&iframe) iframe.src=videoState.url;
+  videoState.muted=true;
+  videoState.busy=false;
+  lastHandle=ch.handle;
+  notify();
+  drawTV(0);
+}
+
+export function initVideo(){
+  if(cssRenderer) return;
+  layer=document.createElement('div');
+  layer.id='videoLayer';
+  document.body.appendChild(layer);
+
+  cssRenderer=new CSS3DRenderer();
+  cssRenderer.setSize(innerWidth,innerHeight);
+  cssRenderer.domElement.style.position='absolute';
+  cssRenderer.domElement.style.top='0';
+  cssRenderer.domElement.style.left='0';
+  cssRenderer.domElement.style.pointerEvents='none';
+  layer.appendChild(cssRenderer.domElement);
+
+  frameEl=document.createElement('div');
+  frameEl.className='yt-frame';
+  frameEl.style.pointerEvents='auto';
+  iframe=document.createElement('iframe');
+  iframe.setAttribute('allow','autoplay; encrypted-media; picture-in-picture; fullscreen');
+  iframe.setAttribute('allowfullscreen','');
+  iframe.setAttribute('frameborder','0');
+  iframe.setAttribute('referrerpolicy','strict-origin-when-cross-origin');
+  iframe.setAttribute('title','Canal de tecnologia ao vivo na TV da DJC');
+  iframe.addEventListener('load',()=>{ ytCommand('addEventListener',['onStateChange']); });
+  frameEl.appendChild(iframe);
+
+  cssScene=new THREE.Scene();
+  cssObj=new CSS3DObject(frameEl);
+  cssObj.position.set(TV.x+.07,TV.y,TV.z);
+  cssObj.rotation.y=Math.PI/2;
+  cssObj.scale.setScalar(TV.w/1280);
+  cssScene.add(cssObj);
+  videoState.ready=true;
+  notify();
+  tune(pickChannel());
+}
+export function shuffleVideo(){ if(videoState.ready) tune(pickChannel()); }
+export function toggleVideoSound(){
+  videoState.muted=!videoState.muted;
+  if(videoState.muted){ ytCommand('mute'); }
+  else { ytCommand('unMute'); ytCommand('setVolume',[75]); }
+  notify();
+  return videoState.muted;
+}
+export function setVideoOn(on){
+  videoState.on=on;
+  if(layer) layer.style.display=on?'':'none';
+  if(!on) ytCommand('pauseVideo'); else ytCommand('playVideo');
+  notify();
+}
+export function resizeVideo(){ if(cssRenderer) cssRenderer.setSize(innerWidth,innerHeight); lastSig=''; }
+export function openVideoExternal(){
+  const u=videoState.videoId
+    ? 'https://www.youtube.com/watch?v='+videoState.videoId
+    : videoState.handle
+      ? 'https://www.youtube.com/'+videoState.handle+'/videos'
+      : 'https://www.youtube.com/';
+  window.open(u,'_blank','noopener');
+}
+export function updateVideo(){
+  if(!cssRenderer||!videoState.on||!videoState.url){ if(layer) layer.style.display='none'; return; }
+  camera.getWorldPosition(_cam);
+  const facing=_cam.x-TV.x;                 /* normal da parede esquerda = +X */
+  let minX=1e9,maxX=-1e9,minY=1e9,maxY=-1e9;
+  const hw=TV.w/2, hh=TV.h/2;
+  for(let i=0;i<4;i++){
+    const sz=TV.z+((i&1)?hw:-hw), sy=TV.y+((i&2)?hh:-hh);
+    _p.set(TV.x,sy,sz).project(camera);
+    if(_p.x<minX)minX=_p.x; if(_p.x>maxX)maxX=_p.x;
+    if(_p.y<minY)minY=_p.y; if(_p.y>maxY)maxY=_p.y;
+  }
+  const wpx=(maxX-minX)*innerWidth*.5;
+  const onScreen=maxX>-1.1&&minX<1.1&&maxY>-1.1&&minY<1.1;
+  const visible=facing>1.2&&wpx>70&&onScreen&&!document.hidden;
+  layer.style.display=visible?'':'none';
+  if(!visible) return;
+  const e=camera.matrixWorld.elements;
+  const sig=`${e[12].toFixed(3)},${e[13].toFixed(3)},${e[14].toFixed(3)},${camera.zoom.toFixed(4)},${innerWidth}x${innerHeight}`;
+  if(sig===lastSig) return;
+  lastSig=sig;
+  cssRenderer.render(cssScene,camera);
+}
+drawTV(0);
 
 /* ===================== PLANTAS ===================== */
 const LEAF_GEO=(()=>{

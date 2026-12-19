@@ -15,6 +15,7 @@ try{
   state.quality=initialQuality;
   $('selQuality').value=state.quality;
   frameScene(true);
+  controls.update();
   applyQuality(state.quality,true);
   camera.zoom=1.04; camera.updateProjectionMatrix();
   setMode(true);
