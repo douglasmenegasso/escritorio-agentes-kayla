@@ -3,9 +3,9 @@ export const TAU = Math.PI*2;
 export const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 export const lerp=(a,b,t)=>a+(b-a)*t;
 export const rand=(a,b)=>a+Math.random()*(b-a);
+export const pick=a=>a[Math.floor(Math.random()*a.length)];
 export const ease=t=>t<.5?4*t*t*t:1-Math.pow(-2*t+2,3)/2;
 
-/* funções de redesenho disparadas quando as fontes terminam de carregar */
 export const redrawFns=[];
 
 export function makeCanvas(w,h){
@@ -40,6 +40,36 @@ export function wrap2(x,t,max){
   if(c) L.push(c);
   if(L.length>2){ L[1]=L.slice(1).join(' '); fitText(x,L[1],max); }
   return L.slice(0,2);
+}
+export function hhmmss(d=new Date()){
+  return d.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+}
+export function ddmmyyyy(d=new Date()){
+  return d.toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit',year:'numeric'});
+}
+export function desde(ts){
+  const s=Math.max(0,Math.round((Date.now()-ts)/1000));
+  if(s<60) return `há ${s}s`;
+  const m=Math.floor(s/60);
+  if(m<60) return `há ${m}min`;
+  return `há ${Math.floor(m/60)}h`;
+}
+
+/* ---------- congelamento de matrizes estáticas (grande ganho de CPU) ---------- */
+export function freezeStatic(root){
+  root.updateMatrixWorld(true);
+  const walk=(o,skip)=>{
+    const dyn=!!(o.userData&&o.userData.dynamic);
+    const s=skip||dyn;
+    if(!s&&o!==root){ o.matrixAutoUpdate=false; o.matrixWorldAutoUpdate=false; }
+    if(!s&&o.isMesh&&o.geometry){
+      if(!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
+      const r=(o.geometry.boundingSphere?o.geometry.boundingSphere.radius:1)*Math.max(o.scale.x,o.scale.y,o.scale.z);
+      if(r<0.13) o.castShadow=false;
+    }
+    for(let i=0;i<o.children.length;i++) walk(o.children[i],s);
+  };
+  walk(root,false);
 }
 
 /* ---------- loader / erro / toast ---------- */

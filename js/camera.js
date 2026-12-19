@@ -5,15 +5,24 @@ import { clamp, lerp, ease } from './utils.js';
 const FRAME_PTS=[
   [-11.85,-.36,-8.85],[11.85,-.36,-8.85],[-11.85,-.36,8.85],[11.85,-.36,8.85],
   [-11.32,6.10,-8.32],[11.32,6.10,-8.32],[-11.32,6.10,8.32],
-  [-8.6,6.40,1.0],[-4.5,6.40,-4.6],[5.6,6.40,1.6],[-5.2,6.40,5.2]
+  [-8.6,6.40,1.0],[-4.2,6.40,-4.6],[5.6,6.40,1.6],[-5.2,6.40,5.2]
 ].map(p=>new THREE.Vector3(...p));
 
 const _fr=new THREE.Vector3(),_fu=new THREE.Vector3(),_fv=new THREE.Vector3(),_pan=new THREE.Vector3();
-const UP=new THREE.Vector3(0,1,0), offV=new THREE.Vector3();
-let interacting=false, driftDir=1;
+const fwd=new THREE.Vector3(), right=new THREE.Vector3(), upv=new THREE.Vector3(0,1,0);
+let interacting=false;
+const keys=new Set();
 
 controls.addEventListener('start',()=>{ state.tween=null; interacting=true; });
 controls.addEventListener('end',()=>{ interacting=false; });
+
+addEventListener('keydown',e=>{
+  if(/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
+  const k=e.key.toLowerCase();
+  if(['w','a','s','d','q','z','arrowup','arrowdown','arrowleft','arrowright'].includes(k)){ keys.add(k); e.preventDefault(); }
+});
+addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));
+addEventListener('blur',()=>keys.clear());
 
 export function orientFor(a){
   if(a>=1.45) return {az:Math.PI/4,      el:27*Math.PI/180, key:0};
@@ -32,7 +41,7 @@ function measure(){
   return {minX,maxX,minY,maxY};
 }
 function applyFrustum(m,a){
-  const padW=a<.95?.95:1.02, padH=1.02;
+  const padW=a<.95?.96:1.02, padH=1.02;
   const halfW=(m.maxX-m.minX)/2*padW, halfH=(m.maxY-m.minY)/2*padH;
   state.frustum=Math.max(halfH,halfW/a);
   camera.left=-state.frustum*a; camera.right=state.frustum*a;
@@ -41,11 +50,11 @@ function applyFrustum(m,a){
 }
 export function frameScene(recenter){
   const a=innerWidth/innerHeight, o=orientFor(a);
-  state.orientKey=o.key; state.baseAz=o.az;
+  state.orientKey=o.key;
   const dir=new THREE.Vector3(Math.sin(o.az)*Math.cos(o.el),Math.sin(o.el),Math.cos(o.az)*Math.cos(o.el));
   const tgt=recenter?new THREE.Vector3(0,1.7,0):controls.target.clone();
   controls.target.copy(tgt);
-  camera.position.copy(tgt).addScaledVector(dir,48);
+  camera.position.copy(tgt).addScaledVector(dir,52);
   camera.up.set(0,1,0); camera.lookAt(tgt); camera.updateMatrixWorld();
   let m=measure();
   if(recenter){
@@ -57,11 +66,10 @@ export function frameScene(recenter){
   controls.update();
 }
 export function refit(){ applyFrustum(measure(),innerWidth/innerHeight); }
-export function flyTo(target,zoom,dur=900){
+export function flyTo(target,zoom,dur=750){
   state.tween={t0:performance.now(),dur,fromT:controls.target.clone(),toT:target.clone(),fromZ:camera.zoom,toZ:zoom};
 }
 
-/* atualização de câmera do loop único */
 export function updateCamera(dt){
   if(state.tween){ const tw=state.tween;
     const k=clamp((performance.now()-tw.t0)/tw.dur,0,1), e=ease(k);
@@ -76,15 +84,30 @@ export function updateCamera(dt){
     if(close||state.faceView===r||(r.mode!=='home'&&r.mode!=='patrol')){
       const p=new THREE.Vector3();
       if(close){ r.head.getWorldPosition(p); p.y+=.05; } else { r.root.getWorldPosition(p); p.y+=1.0; }
-      controls.target.lerp(p,Math.min(1,dt*2.2));
+      controls.target.lerp(p,Math.min(1,dt*3));
     }
   }
-  if(state.orbit&&!interacting&&!state.tween&&!state.faceView){
-    const az=controls.getAzimuthalAngle();
-    const lo=Math.max(.12,state.baseAz-.28), hi=Math.min(1.46,state.baseAz+.28);
-    if(az>hi) driftDir=-1; else if(az<lo) driftDir=1;
-    offV.copy(camera.position).sub(controls.target).applyAxisAngle(UP,driftDir*dt*state.orbitSpeed*.05);
-    camera.position.copy(controls.target).add(offV);
+  /* voo livre: WASD / setas no plano da câmera, Q/Z sobe e desce */
+  if(keys.size){
+    const sp=(state.frustum/camera.zoom)*1.5*state.flySpeed*dt;
+    camera.getWorldDirection(fwd); fwd.y=0;
+    if(fwd.lengthSq()<1e-6) fwd.set(0,0,-1);
+    fwd.normalize();
+    right.crossVectors(fwd,upv).normalize().negate();
+    const mv=new THREE.Vector3();
+    if(keys.has('w')||keys.has('arrowup'))    mv.addScaledVector(fwd,sp);
+    if(keys.has('s')||keys.has('arrowdown'))  mv.addScaledVector(fwd,-sp);
+    if(keys.has('a')||keys.has('arrowleft'))  mv.addScaledVector(right,-sp);
+    if(keys.has('d')||keys.has('arrowright')) mv.addScaledVector(right,sp);
+    if(keys.has('q')) mv.y+=sp;
+    if(keys.has('z')) mv.y-=sp;
+    if(mv.lengthSq()>0){
+      state.tween=null;
+      camera.position.add(mv); controls.target.add(mv);
+      if(controls.target.y<.15){ const d=.15-controls.target.y; controls.target.y+=d; camera.position.y+=d; }
+    }
   }
+  controls.autoRotate=state.orbit&&!interacting&&!state.tween&&!state.faceView;
+  controls.autoRotateSpeed=state.orbitSpeed;
   controls.update();
 }

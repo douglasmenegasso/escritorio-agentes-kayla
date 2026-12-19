@@ -1,13 +1,14 @@
 import * as THREE from 'three';
 import { renderer, camera, controls, state, stats, reduced,
-         neonTargets, ledMats, ledLights, keyGlowMats, lampLight, sun } from './core.js';
-import { $, rand, toast } from './utils.js';
+         neonTargets, ledMats, keyGlowMats, screenMats, sun } from './core.js';
+import { $, rand, toast, hhmmss, ddmmyyyy, desde } from './utils.js';
 import { AGENTES, EQUIPES, STATUS, STATION_COUNT } from './config.js';
-import { robots, robotsGroup, guard } from './robos.js';
+import { robots, robotsGroup } from './robos.js';
 import { frameScene, flyTo } from './camera.js';
-import { applyQuality } from './postfx.js';
+import { applyQuality, setShadows, renderFrame } from './postfx.js';
 import { setMode } from './luz.js';
 import { holoMat } from './moveis.js';
+import { execOrder, execCounts, EXEC_STATUS } from './telas.js';
 
 $('roomInfo').textContent=`${STATION_COUNT} estações · ${stats.monitors} monitores`;
 
@@ -27,24 +28,25 @@ state.zoomSync=()=>{ zoomCtl.el.value=camera.zoom; zoomCtl.paint(); };
 controls.addEventListener('change',()=>{ if(!state.zoomHeld) state.zoomSync(); });
 
 bindRange('rngOrbitSpeed','valOrbit',v=>v.toFixed(2),v=>state.orbitSpeed=v);
+bindRange('rngFly','valFly',v=>v.toFixed(2),v=>state.flySpeed=v);
 bindRange('rngNeon','valNeon',v=>Math.round(v*100)+'%',v=>{ state.neon=v;
-  neonTargets.forEach(n=>n.m.emissiveIntensity=n.base*v);
-  ledMats.forEach(m=>m.emissiveIntensity=2.4*v);
-  keyGlowMats.forEach(m=>m.emissiveIntensity=1.6*v);
-  ledLights.forEach(l=>l.intensity=4.5*v); });
+  neonTargets.forEach(n=>n.m.emissiveIntensity=n.base*v*(state.glow?1:.45));
+  ledMats.forEach(m=>m.emissiveIntensity=2.6*v*(state.glow?1:.45));
+  keyGlowMats.forEach(m=>m.emissiveIntensity=1.8*v*(state.glow?1:.45)); });
 bindRange('rngScreens','valScreens',v=>Math.round(v*100)+'%',v=>{
-  state.screens=v;
-  import('./core.js').then(({screenMats})=>screenMats.forEach(m=>m.color.setScalar(v)));
-});
+  state.screens=v; screenMats.forEach(m=>m.color.setScalar(v)); });
 bindRange('rngSpeed','valSpeed',v=>Math.round(v*100)+'%',v=>state.speed=v);
-if(reduced){ $('rngSpeed').value=.6; $('rngSpeed').dispatchEvent(new Event('input')); $('tglOrbit').checked=false; }
+if(reduced){ $('rngSpeed').value=.6; $('rngSpeed').dispatchEvent(new Event('input')); }
 
 $('segDia').onclick=()=>setMode(false);
 $('segNoite').onclick=()=>setMode(true);
 $('btnMode').onclick=()=>setMode(!state.night);
 $('selQuality').onchange=e=>{ state.userQuality=true; applyQuality(e.target.value); };
-$('tglShadows').onchange=e=>{ sun.castShadow=e.target.checked; };
-$('tglRefl').onchange=e=>{ state.refl=e.target.checked; applyQuality(state.quality,true); };
+$('tglShadows').onchange=e=>setShadows(e.target.checked);
+$('tglGlow').onchange=e=>{ state.glow=e.target.checked;
+  neonTargets.forEach(n=>n.m.emissiveIntensity=n.base*state.neon*(state.glow?1:.45));
+  ledMats.forEach(m=>m.emissiveIntensity=2.6*state.neon*(state.glow?1:.45));
+  keyGlowMats.forEach(m=>m.emissiveIntensity=1.8*state.neon*(state.glow?1:.45)); };
 $('tglOrbit').onchange=e=>{ state.orbit=e.target.checked; };
 $('tglLabels').onchange=e=>{ state.labels=e.target.checked; };
 
@@ -52,41 +54,48 @@ function setPanel(open){
   document.body.classList.toggle('panel-open',open);
   $('btnPanel').setAttribute('aria-expanded',String(open));
 }
+function setExec(open){
+  document.body.classList.toggle('exec-open',open);
+  $('btnExec').setAttribute('aria-expanded',String(open));
+}
+function setClean(on){ document.body.classList.toggle('clean-view',on); }
 $('btnPanel').onclick=()=>setPanel(!document.body.classList.contains('panel-open'));
 $('btnCollapse').onclick=()=>setPanel(false);
-setPanel(matchMedia('(min-width:901px)').matches);
+$('btnExec').onclick=()=>setExec(!document.body.classList.contains('exec-open'));
+$('btnExecCollapse').onclick=()=>setExec(false);
+$('btnClean').onclick=()=>setClean(true);
+$('btnRestore').onclick=()=>setClean(false);
+const desk=matchMedia('(min-width:901px)').matches;
+setPanel(desk); setExec(desk);
 
 export function deselect(){
   state.selected=null; state.faceView=null; robots.forEach(o=>o.ring.visible=false);
   document.querySelectorAll('.roster-item').forEach(li=>li.classList.remove('active'));
   $('card').classList.remove('show'); $('cardProgFill').style.width='0'; $('legend').style.display='';
 }
-function resetCamera(){ deselect(); frameScene(true); flyTo(controls.target.clone(),1,800); }
+function resetCamera(){ deselect(); frameScene(true); flyTo(controls.target.clone(),1,700); }
 $('btnReset').onclick=resetCamera;
 $('btnOverview').onclick=resetCamera;
 $('btnCardClose').onclick=deselect;
 
 $('btnRandom').onclick=()=>{
   const h=Math.random();
-  ledMats.forEach((m,i)=>{ const hue=(h+i*.17)%1; m.emissive.setHSL(hue,.85,.6); ledLights[i].color.setHSL(hue,.85,.6); });
+  ledMats.forEach((m,i)=>m.emissive.setHSL((h+i*.17)%1,.85,.6));
   keyGlowMats.forEach((m,i)=>m.emissive.setHSL((h+.4+i*.11)%1,.85,.6));
   holoMat.emissive.setHSL((h+.55)%1,.9,.6);
-  lampLight.color.setHSL(rand(.05,.12),.8,.7);
   toast('Luzes re-sorteadas 🎲');
 };
 $('btnExport').onclick=()=>{
-  import('./postfx.js').then(({composer})=>{
-    composer.render();
-    const a=document.createElement('a');
-    a.download='jarvis-office.png'; a.href=renderer.domElement.toDataURL('image/png'); a.click();
-    toast('PNG exportado 📸');
-  });
+  renderFrame();
+  const a=document.createElement('a');
+  a.download='jarvis-office.png'; a.href=renderer.domElement.toDataURL('image/png'); a.click();
+  toast('PNG exportado 📸');
 };
 function faceView(){
   const r=state.selected; if(!r) return;
   state.faceView=r;
   const p=new THREE.Vector3(); r.head.getWorldPosition(p); p.y+=.05;
-  flyTo(p,4.2,1000); toast('O agente virou para você — olhos piscando 👀');
+  flyTo(p,6.5,850); toast('O agente virou para você — olhos piscando 👀');
 }
 $('btnFace').onclick=faceView;
 
@@ -97,7 +106,9 @@ addEventListener('keydown',e=>{
   if(k==='r') resetCamera();
   if(k==='e') $('btnExport').click();
   if(k==='f') faceView();
+  if(k==='x') setExec(!document.body.classList.contains('exec-open'));
   if(k==='c') setPanel(!document.body.classList.contains('panel-open'));
+  if(k==='h') setClean(!document.body.classList.contains('clean-view'));
   if(k==='l'){ $('tglLabels').checked=!$('tglLabels').checked; $('tglLabels').dispatchEvent(new Event('change')); }
   if(k==='o'){ $('tglOrbit').checked=!$('tglOrbit').checked; $('tglOrbit').dispatchEvent(new Event('change')); }
 });
@@ -105,9 +116,10 @@ addEventListener('keydown',e=>{
 /* ---------- roster + legenda ---------- */
 const rosterEl=$('roster');
 AGENTES.forEach(a=>{
-  const li=document.createElement('li'); li.className='roster-item'; li.dataset.aid=a.id;
+  const li=document.createElement('li');
+  li.className='roster-item'+(a.lead?' lead':''); li.dataset.aid=a.id;
   li.innerHTML=`<span class="dot" style="color:${EQUIPES[a.equipe].cor};background:${EQUIPES[a.equipe].cor}"></span>
-    <span><span class="nm">${a.nome}</span><br><span class="cg">${a.cargo}</span></span>
+    <span><span class="nm">${a.lead?'👑 ':''}${a.nome}</span><br><span class="cg">${a.cargo}</span></span>
     <span class="st" style="background:${STATUS[a.status].cor};box-shadow:0 0 6px ${STATUS[a.status].cor}" title="${STATUS[a.status].txt}"></span>`;
   li.onclick=()=>selectRobot(a.id,true);
   rosterEl.appendChild(li);
@@ -126,17 +138,41 @@ export function selectRobot(aid,fly){
   robots.forEach(o=>o.ring.visible=(o===r));
   document.querySelectorAll('.roster-item').forEach(li=>li.classList.toggle('active',li.dataset.aid===aid));
   const a=r.a,eq=EQUIPES[a.equipe],st=STATUS[a.status];
-  $('cardName').textContent=a.nome; $('cardRole').textContent=a.cargo;
+  $('cardName').textContent=(a.lead?'👑 ':'')+a.nome; $('cardRole').textContent=a.cargo;
   const te=$('cardTeam'); te.textContent=eq.nome; te.style.color=eq.cor; te.style.borderColor=eq.cor;
   $('cardStatusDot').style.color=st.cor; $('cardStatusDot').style.background=st.cor;
   $('cardStatusText').textContent=st.txt; $('cardStatusText').style.color=st.cor;
   $('cardTask').textContent=a.tarefa; $('cardProgVal').textContent=a.prog+'%';
   $('card').classList.add('show'); $('legend').style.display='none';
   requestAnimationFrame(()=>$('cardProgFill').style.width=a.prog+'%');
-  if(fly){ const p=new THREE.Vector3(); r.root.getWorldPosition(p); p.y+=1.0; flyTo(p,2.6,900); }
+  if(fly){ const p=new THREE.Vector3(); r.root.getWorldPosition(p); p.y+=1.0; flyTo(p,3.2,750); }
 }
 
-/* ---------- clique / hover nos robôs ---------- */
+/* ---------- lista de execuções ao vivo ---------- */
+const execList=$('execList');
+export function renderExecs(){
+  const c=execCounts();
+  $('stExec').textContent=c.ex; $('stFila').textContent=c.fi; $('stOk').textContent=c.ok;
+  $('execStamp').textContent=hhmmss();
+  const rows=execOrder().slice(0,12).map(e=>{
+    const st=EXEC_STATUS[e.status], cor=EQUIPES[e.equipe].cor;
+    const pct=Math.round(e.prog*100);
+    const tempo=e.status==='concluido'||e.status==='falha'
+      ? `concluído ${desde(e.fim||Date.now())}`
+      : e.status==='fila' ? `criado ${desde(e.inicio)}` : `em curso ${desde(e.inicio)}`;
+    return `<li class="exe ${e.status}">
+      <div class="l1"><span class="ag" style="color:${cor}">${e.nome}</span>
+        <span class="st" style="color:${st.cor}">${st.txt}</span></div>
+      <div class="tt">${e.titulo}</div>
+      <div class="bar"><i style="width:${pct}%"></i></div>
+      <div class="l2"><span>${e.id}</span><span>${tempo} · ${pct}%</span></div>
+    </li>`;
+  }).join('');
+  execList.innerHTML=rows;
+}
+renderExecs();
+
+/* ---------- clique / hover ---------- */
 const raycaster=new THREE.Raycaster(), ndc=new THREE.Vector2();
 let downInfo=null, hoverThrottle=0;
 function pick(cx,cy){
@@ -155,16 +191,15 @@ renderer.domElement.addEventListener('pointerup',e=>{
 });
 renderer.domElement.addEventListener('pointermove',e=>{
   if(e.pointerType==='touch') return;
-  const now=performance.now(); if(now-hoverThrottle<90) return; hoverThrottle=now;
+  const now=performance.now(); if(now-hoverThrottle<110) return; hoverThrottle=now;
   const aid=pick(e.clientX,e.clientY);
   state.hovered=aid?robots.find(r=>r.a.id===aid):null;
   renderer.domElement.style.cursor=aid?'pointer':'grab';
 });
 
-/* ---------- data e hora reais no HUD ---------- */
 export function tickHudClock(){
   const n=new Date();
-  $('clockDate').textContent=n.toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit',year:'numeric'});
-  $('clockTime').textContent=n.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+  $('clockDate').textContent=ddmmyyyy(n);
+  $('clockTime').textContent=hhmmss(n);
 }
 tickHudClock(); setInterval(tickHudClock,1000);
