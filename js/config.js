@@ -20,8 +20,7 @@ export const PAINEL_KAYLA = {
 export const EQUIPES = {
   kayla:     { nome:'Kayla',        cor:'#f5b942' },
   djc:       { nome:'DJC Notícias', cor:'#4f8df9' },
-  conselho:  { nome:'Conselho',     cor:'#9d7bff' },
-  sentinela: { nome:'Sentinela',    cor:'#93a0b4' }
+  conselho:  { nome:'Conselho',     cor:'#9d7bff' }
 };
 
 export const STATUS = {
@@ -30,6 +29,7 @@ export const STATUS = {
   espera:     { txt:'Em espera',  cor:'#fbbf24' }
 };
 
+/* Equipe 24/7 — sem guarda, sem ronda, sem cochilo. */
 export const AGENTES = [
   { id:'bambino', nome:'Bambino', lead:true, cargo:'J.A.R.V.I.S. · Diretor de Operações', equipe:'kayla', cor:0xd0343f, reator:0xff2a1a, visor:0xffb27a, pose:'desk', pos:[-7.0,-5.15], rot:Math.PI, status:'ativo', prog:72, tarefa:'Coordenando a operação Kayla e priorizando a fila de tarefas do dia.' },
   { id:'qwen',    nome:'Qwen',           cargo:'Engenheiro Principal',      equipe:'kayla', cor:0x7c5cff, visor:0xb9a6ff, pose:'desk', pos:[-4.2,-5.15], rot:Math.PI, status:'ativo',      prog:58, tarefa:'Refatorando o checkout do PWA e revisando as Edge Functions do Supabase.' },
@@ -46,8 +46,7 @@ export const AGENTES = [
   { id:'gemini',  nome:'Gemini',         cargo:'Conselheiro Multimodal',    equipe:'conselho', cor:0x4285f4, visor:0x9dc0ff, pose:'meet', status:'analisando', prog:49, tarefa:'Cruzando imagens dos criativos com métricas de conversão.' },
   { id:'deepseek',nome:'DeepSeek',       cargo:'Conselheiro de Custos',     equipe:'conselho', cor:0x5b6cff, visor:0xa8b4ff, pose:'meet', status:'espera',     prog:32, tarefa:'Otimizando rotinas de custo de API e mensagens do WhatsApp.' },
   { id:'kimi',    nome:'Kimi',           cargo:'Conselheiro de Documentos', equipe:'conselho', cor:0x9d7bff, visor:0xcdb6ff, pose:'meet', status:'espera',     prog:27, tarefa:'Lendo contratos longos das lojas parceiras e extraindo cláusulas.' },
-  { id:'manus',   nome:'Manus',          cargo:'Conselheiro de Execução',   equipe:'conselho', cor:0xff7847, visor:0xffb59a, pose:'meet', status:'ativo',      prog:69, tarefa:'Executando tarefas em segundo plano e reportando conclusões.' },
-  { id:'sentinela',nome:'Sentinela',     cargo:'Guarda Noturno',            equipe:'sentinela', cor:0x39445c, visor:0xffd166, pose:'guard', pos:[0.6,7.0], rot:Math.PI/2, status:'ativo', prog:95, tarefa:'Ronda noturna do perímetro com a lanterna. De dia ela fica guardada no coldre, desligada.' }
+  { id:'manus',   nome:'Manus',          cargo:'Conselheiro de Execução',   equipe:'conselho', cor:0xff7847, visor:0xffb59a, pose:'meet', status:'ativo',      prog:69, tarefa:'Executando tarefas em segundo plano e reportando conclusões.' }
 ];
 
 {
@@ -76,8 +75,7 @@ export const TAREFAS = {
   gemini:['Cruzar imagens e conversão','Analisar criativos multimodais','Classificar assets','Gerar leitura visual'],
   deepseek:['Otimizar custo de API','Reduzir mensagens pagas','Revisar roteador de reserva','Calcular custo por tarefa'],
   kimi:['Ler contratos longos','Extrair cláusulas críticas','Resumir documento','Indexar anexos'],
-  manus:['Executar tarefa em segundo plano','Consolidar relatórios','Agendar rotina noturna','Sincronizar resultados'],
-  sentinela:['Ronda do perímetro','Verificar acessos','Conferir perímetro norte','Registrar ocorrência']
+  manus:['Executar tarefa em segundo plano','Consolidar relatórios','Agendar rotina contínua','Sincronizar resultados']
 };
 
 /* =====================================================================
@@ -93,3 +91,30 @@ export const WORKSTATIONS=[
   {x:-10.15,z:2.2,ry:Math.PI/2,w:2.4,d:1.2,accent:0x2dd4bf,led:0x22d3ee,texKeyL:'pesq',texKeyR:'core',prop:'plant',plate:{txt:'PESQUISADOR',cor:'#f5b942'}},
 ];
 export const STATION_COUNT=WORKSTATIONS.reduce((s,w)=>s+(w.seats||1),0);
+
+/* =====================================================================
+   CANAIS DE TECNOLOGIA — a playlist "uploads" (UU…) traz sempre os
+   vídeos MAIS RECENTES do canal. A cada carregamento sorteamos um canal
+   e um índice baixo (1..6) => vídeo recente e diferente, nunca fixo.
+   Pode editar esta lista à vontade.
+===================================================================== */
+export const TECH_CHANNELS=[
+  { nome:'Fireship',          uploads:'UUsBjURrPoezykLs9EqgamOA' },
+  { nome:'NetworkChuck',      uploads:'UU9x0AN7BWHpCDHSm9NiJFJQ' },
+  { nome:'Marques Brownlee',  uploads:'UUBJycsmduvYEL83R_U4JriQ' },
+  { nome:'Linus Tech Tips',   uploads:'UUXuqSBlHAE6Xw-yeJA0Tunw' },
+  { nome:'Mrwhosetheboss',    uploads:'UUMiJRAwDNSNzuYeN2uWa0pA' },
+  { nome:'Computerphile',     uploads:'UU9-y-6csu5WGm29I7JiVnXg' },
+  { nome:'Two Minute Papers', uploads:'UUbfYPyITQ-7l4upoX8nvctg' }
+];
+
+export const TECH_NEWS=[
+  'IA generativa acelera pipelines de desenvolvimento',
+  'Novos modelos multimodais chegam aos navegadores',
+  'WebGPU amplia o alcance de 3D em tempo real',
+  'Agentes autônomos assumem rotinas de operação 24/7',
+  'Edge computing reduz latência de aplicações críticas',
+  'Startups brasileiras de IA batem recorde de investimento',
+  'Chips dedicados a inferência ficam mais acessíveis',
+  'Automação de e-mails e atendimento ganha novos agentes'
+];

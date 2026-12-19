@@ -1,11 +1,12 @@
 import * as THREE from 'three';
+import { CSS3DRenderer, CSS3DObject } from 'three/addons/renderers/CSS3DRenderer.js';
 import {
-  scene, RB, BOX, CYL, SPH, CAP, TOR, LATHE, TUBE, std, canvasTex,
+  scene, camera, renderer, RB, BOX, CYL, SPH, CAP, TOR, LATHE, TUBE, std, canvasTex,
   screenMat, glowMat, neonMat
 } from './core.js';
 import { M, floorTex } from './materiais.js';
-import { makeCanvas, rr, fitText, clamp, smoothPath, rand, redrawFns, TAU, hhmmss, ddmmyyyy } from './utils.js';
-import { PAINEL_KAYLA, AGENTES, STATION_COUNT, EQUIPES } from './config.js';
+import { makeCanvas, rr, fitText, clamp, smoothPath, rand, pick, redrawFns, TAU, hhmmss, ddmmyyyy } from './utils.js';
+import { PAINEL_KAYLA, AGENTES, STATION_COUNT, EQUIPES, TECH_CHANNELS, TECH_NEWS } from './config.js';
 import { TEX, execOrder, execCounts, EXEC_STATUS } from './telas.js';
 
 export const room=new THREE.Group(); scene.add(room);
@@ -22,7 +23,6 @@ export const backdropMat=std({color:0x161b27,roughness:1});
 const backdrop=new THREE.Mesh(new THREE.CircleGeometry(78,40),backdropMat);
 backdrop.rotation.x=-Math.PI/2; backdrop.position.y=-.35; backdrop.receiveShadow=true; scene.add(backdrop);
 
-/* ---------- piso bonito, SEM reflexo espelhado ---------- */
 export const floorMat=std({map:floorTex,roughness:.28,metalness:.14,envMapIntensity:.85});
 const floor=new THREE.Mesh(new THREE.PlaneGeometry(ROOM_W,ROOM_D),floorMat);
 floor.rotation.x=-Math.PI/2; floor.position.y=.012; floor.receiveShadow=true; room.add(floor);
@@ -63,9 +63,21 @@ for(let i=0;i<6;i++){
   s.position.set(9.4+i*.18,2.7,-ROOM_D/2+.05); room.add(s);
 }
 
-/* ===================== TELÃO GRANDE (12 × 4,2 m) ===================== */
+/* =====================================================================
+   TELÃO 12 × 4,2 m — dashboard + janela de VÍDEO ao vivo
+   canvas 1280×448  ⇢  106,667 px por metro (pixels quadrados)
+===================================================================== */
 const [panelC,panelX]=makeCanvas(1280,448); const panelTex=canvasTex(panelC);
 const TW=12, TH=4.2, TX=-3.4, TY=3.25;
+const PPU=1280/TW;
+const WALL_Z=-ROOM_D/2+.185;
+/* janela do vídeo em coordenadas de mundo */
+const SLOT={ w:4.4, h:2.475, cx:0.12, cy:3.4925, z:WALL_Z+.012 };
+/* mesma janela em coordenadas do canvas */
+const SX=Math.round((SLOT.cx-SLOT.w/2-(TX-TW/2))*PPU);
+const SY=Math.round((TY+TH/2-(SLOT.cy+SLOT.h/2))*PPU);
+const SW=Math.round(SLOT.w*PPU), SH=Math.round(SLOT.h*PPU);
+
 export function drawPanel(t=0){
   const x=panelX,W=1280,H=448;
   const g=x.createLinearGradient(0,0,0,H); g.addColorStop(0,'#0a1120'); g.addColorStop(1,'#101e33');
@@ -74,57 +86,58 @@ export function drawPanel(t=0){
   const pul=.5+.5*Math.sin(t*3);
   const now=new Date();
 
-  /* cabeçalho com data/hora REAIS */
-  x.textAlign='left'; x.fillStyle='#ffd47e'; x.font='800 32px Unbounded, Arial';
-  x.fillText('CENTRAL DE OPERAÇÕES',26,48);
-  x.fillStyle=`rgba(52,211,153,${.45+.55*pul})`; x.beginPath(); x.arc(30,72,6,0,TAU); x.fill();
-  x.fillStyle='#93a0b8'; x.font='600 17px "Space Grotesk", Arial';
-  x.fillText('AO VIVO · horário do seu sistema',46,78);
-  x.textAlign='right'; x.fillStyle='#ffffff'; x.font='700 44px "Space Grotesk", Arial';
-  x.fillText(hhmmss(now),W-26,52);
-  x.fillStyle='#93a0b8'; x.font='600 19px "Space Grotesk", Arial';
-  x.fillText(ddmmyyyy(now)+' · '+now.toLocaleDateString('pt-BR',{weekday:'long'}),W-26,80);
+  /* ---- cabeçalho com data/hora REAIS ---- */
+  x.textAlign='left'; x.fillStyle='#ffd47e'; x.font='800 27px Unbounded, Arial';
+  x.fillText('CENTRAL DE OPERAÇÕES',22,40);
+  x.fillStyle=`rgba(52,211,153,${.45+.55*pul})`; x.beginPath(); x.arc(28,58,5,0,TAU); x.fill();
+  x.fillStyle='#93a0b8'; x.font='600 14px "Space Grotesk", Arial';
+  x.fillText('AO VIVO · equipe 24/7 · horário do seu sistema',42,63);
+  x.textAlign='right'; x.fillStyle='#ffffff'; x.font='700 34px "Space Grotesk", Arial';
+  x.fillText(hhmmss(now),W-22,40);
+  x.fillStyle='#93a0b8'; x.font='600 15px "Space Grotesk", Arial';
+  x.fillText(ddmmyyyy(now)+' · '+now.toLocaleDateString('pt-BR',{weekday:'long'}),W-22,62);
   x.textAlign='left';
-  x.strokeStyle='rgba(255,255,255,.1)'; x.lineWidth=2; x.beginPath(); x.moveTo(24,94); x.lineTo(W-24,94); x.stroke();
 
-  /* bloco A — leitura DATADA do Kayla */
-  const AX=26, AW=372;
-  x.fillStyle='rgba(245,185,66,.09)'; rr(x,AX,106,AW,318,12); x.fill();
-  x.strokeStyle='rgba(245,185,66,.4)'; x.lineWidth=2; rr(x,AX,106,AW,318,12); x.stroke();
-  x.fillStyle='#f5b942'; x.font='700 17px "Space Grotesk", Arial'; x.fillText('KAYLA · LEITURA DATADA',AX+16,132);
-  x.fillStyle='#c9a24b'; x.font='600 14px "Space Grotesk", Arial'; x.fillText(PAINEL_KAYLA.leituraEm,AX+16,152);
-  x.fillStyle='#8a93a6'; x.font='500 12px "Space Grotesk", Arial'; x.fillText('retrato congelado · não é tempo real',AX+16,170);
-  x.fillStyle='#93a0b8'; x.font='600 16px "Space Grotesk", Arial'; x.fillText('RECEITA CONFIRMADA',AX+16,200);
-  x.fillStyle='#ffffff'; x.font='700 56px "Space Grotesk", Arial';
-  fitText(x,PAINEL_KAYLA.receita,AW-32); x.fillText(PAINEL_KAYLA.receita,AX+16,252);
+  /* ---- bloco A: leitura datada do Kayla ---- */
+  const AX=20, AW=250;
+  x.fillStyle='rgba(245,185,66,.09)'; rr(x,AX,72,AW,258,10); x.fill();
+  x.strokeStyle='rgba(245,185,66,.4)'; x.lineWidth=2; rr(x,AX,72,AW,258,10); x.stroke();
+  x.fillStyle='#f5b942'; x.font='700 15px "Space Grotesk", Arial'; x.fillText('KAYLA · LEITURA DATADA',AX+14,96);
+  x.fillStyle='#c9a24b'; x.font='600 14px "Space Grotesk", Arial'; x.fillText(PAINEL_KAYLA.leituraEm,AX+14,116);
+  x.fillStyle='#8a93a6'; x.font='500 11px "Space Grotesk", Arial'; x.fillText('retrato congelado · não é tempo real',AX+14,133);
+  x.fillStyle='#93a0b8'; x.font='600 13px "Space Grotesk", Arial'; x.fillText('RECEITA CONFIRMADA',AX+14,158);
+  x.fillStyle='#ffffff'; x.font='700 44px "Space Grotesk", Arial';
+  fitText(x,PAINEL_KAYLA.receita,AW-28); x.fillText(PAINEL_KAYLA.receita,AX+14,196);
   const rows=[['SITE',PAINEL_KAYLA.site,'#60a5fa'],['APP',PAINEL_KAYLA.app,'#f5b942'],
     ['CADASTROS',PAINEL_KAYLA.cadastros,'#e879f9'],['PLANOS ATIVOS',{atual:PAINEL_KAYLA.planosAtivos,meta:null},'#34d399']];
   rows.forEach(([n,s,c],i)=>{
-    const y=282+i*36;
-    x.fillStyle='#93a0b8'; x.font='600 15px "Space Grotesk", Arial'; x.fillText(n,AX+16,y);
-    x.textAlign='right'; x.fillStyle='#ffffff'; x.font='700 22px "Space Grotesk", Arial';
-    x.fillText(s.meta?`${s.atual} / ${s.meta}`:String(s.atual),AX+AW-16,y+2); x.textAlign='left';
-    if(s.meta){ x.fillStyle='rgba(255,255,255,.1)'; rr(x,AX+16,y+8,AW-32,5,3); x.fill();
-      x.fillStyle=c; rr(x,AX+16,y+8,Math.max(5,(AW-32)*clamp(s.atual/s.meta,0,1)),5,3); x.fill(); }
+    const y=224+i*27;
+    x.fillStyle='#93a0b8'; x.font='600 13px "Space Grotesk", Arial'; x.fillText(n,AX+14,y);
+    x.textAlign='right'; x.fillStyle='#ffffff'; x.font='700 18px "Space Grotesk", Arial';
+    x.fillText(s.meta?`${s.atual} / ${s.meta}`:String(s.atual),AX+AW-14,y+1); x.textAlign='left';
+    if(s.meta){ x.fillStyle='rgba(255,255,255,.1)'; rr(x,AX+14,y+6,AW-28,4,2); x.fill();
+      x.fillStyle=c; rr(x,AX+14,y+6,Math.max(4,(AW-28)*clamp(s.atual/s.meta,0,1)),4,2); x.fill(); }
   });
 
-  /* bloco B — gráfico da leitura */
-  const BX=418, BW=390, PY=150, PH=232;
-  x.fillStyle='#93a0b8'; x.font='600 17px "Space Grotesk", Arial'; x.fillText('RECEITA NO PERÍODO',BX,132);
-  x.fillStyle='#34d399'; rr(x,BX+214,120,16,9,3); x.fill();
-  x.fillStyle='#c6d0e2'; x.font='500 14px "Space Grotesk", Arial'; x.fillText('receita',BX+236,130);
-  x.strokeStyle='#f5b942'; x.lineWidth=3; x.setLineDash([7,5]);
-  x.beginPath(); x.moveTo(BX+300,125); x.lineTo(BX+320,125); x.stroke(); x.setLineDash([]);
-  x.fillStyle='#c6d0e2'; x.fillText('tendência',BX+326,130);
+  /* ---- bloco B: gráfico da leitura ---- */
+  const BX=286, BW=250;
+  x.fillStyle='rgba(255,255,255,.035)'; rr(x,BX,72,BW,258,10); x.fill();
+  x.strokeStyle='rgba(255,255,255,.09)'; x.lineWidth=1.5; rr(x,BX,72,BW,258,10); x.stroke();
+  x.fillStyle='#93a0b8'; x.font='600 14px "Space Grotesk", Arial'; x.fillText('RECEITA NO PERÍODO',BX+14,96);
+  x.fillStyle='#34d399'; rr(x,BX+14,104,14,7,3); x.fill();
+  x.fillStyle='#c6d0e2'; x.font='500 12px "Space Grotesk", Arial'; x.fillText('receita',BX+34,112);
+  x.strokeStyle='#f5b942'; x.lineWidth=2.5; x.setLineDash([6,4]);
+  x.beginPath(); x.moveTo(BX+108,108); x.lineTo(BX+126,108); x.stroke(); x.setLineDash([]);
+  x.fillStyle='#c6d0e2'; x.fillText('tendência',BX+132,112);
   const d=PAINEL_KAYLA.grafico, maxV=Math.max(...d,1), niceMax=Math.max(10,Math.ceil(maxV/10)*10);
-  const PX=BX+46, PW=BW-56;
+  const PX=BX+48, PW=BW-64, PY=132, PH=158;
   for(let i=0;i<=3;i++){
     const y=PY+PH*i/3, val=niceMax*(1-i/3);
     x.strokeStyle='rgba(255,255,255,.08)'; x.lineWidth=1; x.beginPath(); x.moveTo(PX,y); x.lineTo(PX+PW,y); x.stroke();
-    x.textAlign='right'; x.fillStyle='#6e7a92'; x.font='500 14px "Space Grotesk", Arial';
-    x.fillText('R$ '+Math.round(val),PX-10,y+5); x.textAlign='left';
+    x.textAlign='right'; x.fillStyle='#6e7a92'; x.font='500 11px "Space Grotesk", Arial';
+    x.fillText('R$ '+Math.round(val),PX-8,y+4); x.textAlign='left';
   }
-  const pts=d.map((v,i)=>[PX+10+(PW-20)*i/(d.length-1),PY+PH-12-(PH-26)*v/niceMax]);
+  const pts=d.map((v,i)=>[PX+8+(PW-16)*i/(d.length-1),PY+PH-10-(PH-22)*v/niceMax]);
   const ag=x.createLinearGradient(0,PY,0,PY+PH);
   ag.addColorStop(0,'rgba(52,211,153,.45)'); ag.addColorStop(1,'rgba(52,211,153,0)');
   x.beginPath(); smoothPath(x,pts); x.lineTo(pts[pts.length-1][0],PY+PH); x.lineTo(pts[0][0],PY+PH);
@@ -132,48 +145,80 @@ export function drawPanel(t=0){
   const n=d.length; let sx=0,sy=0,sxy=0,sxx=0;
   d.forEach((v,i)=>{ sx+=i; sy+=v; sxy+=i*v; sxx+=i*i; });
   const slope=(n*sxy-sx*sy)/(n*sxx-sx*sx||1), inter=(sy-slope*sx)/n;
-  const ty=i=>PY+PH-12-(PH-26)*clamp(inter+slope*i,0,niceMax)/niceMax;
-  x.strokeStyle='rgba(245,185,66,.85)'; x.lineWidth=3; x.setLineDash([9,6]);
+  const ty=i=>PY+PH-10-(PH-22)*clamp(inter+slope*i,0,niceMax)/niceMax;
+  x.strokeStyle='rgba(245,185,66,.85)'; x.lineWidth=2.5; x.setLineDash([7,5]);
   x.beginPath(); x.moveTo(pts[0][0],ty(0)); x.lineTo(pts[n-1][0],ty(n-1)); x.stroke(); x.setLineDash([]);
-  x.beginPath(); smoothPath(x,pts); x.strokeStyle='#34d399'; x.lineWidth=4.5;
+  x.beginPath(); smoothPath(x,pts); x.strokeStyle='#34d399'; x.lineWidth=3.5;
   x.lineJoin='round'; x.lineCap='round'; x.stroke();
   pts.forEach((p,i)=>{ x.fillStyle=i===n-1?'#d1fae5':'#6ee7b7';
-    x.beginPath(); x.arc(p[0],p[1],i===n-1?6:3.4,0,TAU); x.fill(); });
+    x.beginPath(); x.arc(p[0],p[1],i===n-1?5:2.6,0,TAU); x.fill(); });
   const lp=pts[n-1];
-  x.font='700 18px "Space Grotesk", Arial';
-  const tw=x.measureText(PAINEL_KAYLA.receita).width+22;
-  const tagX=clamp(lp[0]-tw-12,PX,PX+PW-tw), tagY=clamp(lp[1]-38,PY+2,PY+PH-36);
-  rr(x,tagX,tagY,tw,28,8); x.fillStyle='rgba(6,26,20,.95)'; x.fill();
-  x.strokeStyle='rgba(52,211,153,.75)'; x.lineWidth=2; rr(x,tagX,tagY,tw,28,8); x.stroke();
-  x.fillStyle='#a7f3d0'; x.textAlign='center'; x.fillText(PAINEL_KAYLA.receita,tagX+tw/2,tagY+20);
-  x.textAlign='left'; x.fillStyle='#6e7a92'; x.font='500 14px "Space Grotesk", Arial';
+  x.font='700 15px "Space Grotesk", Arial';
+  const tw=x.measureText(PAINEL_KAYLA.receita).width+18;
+  const tagX=clamp(lp[0]-tw-10,PX,PX+PW-tw), tagY=clamp(lp[1]-30,PY+2,PY+PH-30);
+  rr(x,tagX,tagY,tw,24,7); x.fillStyle='rgba(6,26,20,.95)'; x.fill();
+  x.strokeStyle='rgba(52,211,153,.75)'; x.lineWidth=1.6; rr(x,tagX,tagY,tw,24,7); x.stroke();
+  x.fillStyle='#a7f3d0'; x.textAlign='center'; x.fillText(PAINEL_KAYLA.receita,tagX+tw/2,tagY+17);
+  x.textAlign='left'; x.fillStyle='#6e7a92'; x.font='500 11px "Space Grotesk", Arial';
   const xl=PAINEL_KAYLA.eixoX;
-  x.fillText(xl[0],PX,PY+PH+22);
-  x.textAlign='center'; x.fillText(xl[1],PX+PW/2,PY+PH+22);
-  x.textAlign='right'; x.fillText(xl[2],PX+PW,PY+PH+22); x.textAlign='left';
+  x.fillText(xl[0],PX,PY+PH+18);
+  x.textAlign='center'; x.fillText(xl[1],PX+PW/2,PY+PH+18);
+  x.textAlign='right'; x.fillText(xl[2],PX+PW,PY+PH+18); x.textAlign='left';
 
-  /* bloco C — execuções ao vivo */
-  const CX=830, CW=W-CX-26;
-  x.fillStyle='rgba(79,216,255,.07)'; rr(x,CX,106,CW,318,12); x.fill();
-  x.strokeStyle='rgba(79,216,255,.35)'; x.lineWidth=2; rr(x,CX,106,CW,318,12); x.stroke();
-  x.fillStyle='#8fe8f5'; x.font='700 17px "Space Grotesk", Arial'; x.fillText('EXECUÇÕES AGORA',CX+16,132);
-  const c=execCounts();
-  x.textAlign='right'; x.fillStyle='#93a0b8'; x.font='600 14px "Space Grotesk", Arial';
-  x.fillText(`${c.ex} ativas · ${c.fi} fila`,CX+CW-16,132); x.textAlign='left';
-  execOrder().slice(0,5).forEach((e,i)=>{
-    const y=148+i*54, st=EXEC_STATUS[e.status], cor=EQUIPES[e.equipe].cor;
-    x.fillStyle='rgba(255,255,255,.045)'; rr(x,CX+14,y,CW-28,46,8); x.fill();
-    x.fillStyle=cor; rr(x,CX+14,y,4,46,2); x.fill();
-    x.fillStyle=cor; x.font='700 15px "Space Grotesk", Arial'; x.fillText(e.nome,CX+28,y+18);
-    x.textAlign='right'; x.fillStyle=st.cor; x.font='700 12px "Space Grotesk", Arial';
-    x.fillText(st.txt.toUpperCase(),CX+CW-28,y+18); x.textAlign='left';
-    x.fillStyle='#dbe3f0'; x.font='500 15px "Space Grotesk", Arial';
-    fitText(x,e.titulo,CW-70); x.fillText(e.titulo,CX+28,y+37);
-    x.fillStyle='rgba(255,255,255,.1)'; rr(x,CX+CW-140,y+28,110,6,3); x.fill();
-    x.fillStyle=st.cor; rr(x,CX+CW-140,y+28,Math.max(4,110*e.prog),6,3); x.fill();
+  /* ---- bloco C: execuções ao vivo ---- */
+  const CX=552, CW=218;
+  x.fillStyle='rgba(79,216,255,.07)'; rr(x,CX,72,CW,258,10); x.fill();
+  x.strokeStyle='rgba(79,216,255,.32)'; x.lineWidth=1.6; rr(x,CX,72,CW,258,10); x.stroke();
+  x.fillStyle='#8fe8f5'; x.font='700 14px "Space Grotesk", Arial'; x.fillText('EXECUÇÕES AGORA',CX+12,96);
+  const cc=execCounts();
+  x.fillStyle='#93a0b8'; x.font='500 11px "Space Grotesk", Arial';
+  x.fillText(`${cc.ex} ativas · ${cc.fi} na fila · ${cc.ok} ok`,CX+12,113);
+  execOrder().slice(0,4).forEach((e,i)=>{
+    const y=124+i*50, st=EXEC_STATUS[e.status], cor=EQUIPES[e.equipe].cor;
+    x.fillStyle='rgba(255,255,255,.05)'; rr(x,CX+10,y,CW-20,42,7); x.fill();
+    x.fillStyle=cor; rr(x,CX+10,y,3,42,2); x.fill();
+    x.fillStyle=cor; x.font='700 12px "Space Grotesk", Arial'; x.fillText(e.nome,CX+20,y+15);
+    x.textAlign='right'; x.fillStyle=st.cor; x.font='700 9px "Space Grotesk", Arial';
+    x.fillText(st.txt.toUpperCase(),CX+CW-18,y+15); x.textAlign='left';
+    x.fillStyle='#dbe3f0'; x.font='500 11px "Space Grotesk", Arial';
+    fitText(x,e.titulo,CW-40); x.fillText(e.titulo,CX+20,y+30);
+    x.fillStyle='rgba(255,255,255,.1)'; rr(x,CX+20,y+34,CW-46,4,2); x.fill();
+    x.fillStyle=st.cor; rr(x,CX+20,y+34,Math.max(3,(CW-46)*e.prog),4,2); x.fill();
   });
+
+  /* ---- janela do vídeo: moldura + fallback animado (se o embed falhar) ---- */
+  const hue=(t*10)%360;
+  const vg=x.createLinearGradient(SX,SY,SX+SW,SY+SH);
+  vg.addColorStop(0,`hsl(${hue},55%,20%)`); vg.addColorStop(1,`hsl(${(hue+80)%360},60%,10%)`);
+  x.fillStyle=vg; x.fillRect(SX,SY,SW,SH);
+  x.fillStyle='rgba(255,255,255,.06)';
+  for(let i=0;i<4;i++){ x.beginPath(); x.arc(SX+70+i*110,SY+SH*.55+Math.sin(t*.9+i)*22,30+i*8,0,TAU); x.fill(); }
+  x.fillStyle='rgba(255,255,255,.92)'; x.font='800 40px Unbounded, Arial'; x.fillText('TECH',SX+26,SY+72);
+  x.fillStyle='#f5b942'; x.font='700 17px "Space Grotesk", Arial'; x.fillText('AO VIVO',SX+28,SY+98);
+  x.fillStyle='#e6ecf7'; x.font='600 18px "Space Grotesk", Arial';
+  fitText(x,TECH_NEWS[Math.floor(t/5)%TECH_NEWS.length],SW-56);
+  x.fillText(TECH_NEWS[Math.floor(t/5)%TECH_NEWS.length],SX+28,SY+SH-42);
+  const scan=SY+((t*60)%SH);
+  x.fillStyle='rgba(79,216,255,.10)'; x.fillRect(SX,scan,SW,3);
+  x.strokeStyle='rgba(245,185,66,.85)'; x.lineWidth=4; x.strokeRect(SX-2,SY-2,SW+4,SH+4);
+  x.fillStyle='#ffd47e'; x.font='700 13px "Space Grotesk", Arial';
+  x.fillText('▶ CANAL TECH AO VIVO · '+videoState.channelName,SX,SY+SH+18);
+
+  /* ---- rodapé: ticker de tecnologia + resumo ---- */
+  x.fillStyle='rgba(10,14,22,.75)'; x.fillRect(20,352,W-40,44);
+  x.fillStyle='#f5b942'; x.fillRect(20,352,132,44);
+  x.fillStyle='#12151d'; x.font='700 17px "Space Grotesk", Arial';
+  x.fillText('TECH',36,372); x.fillText('AGORA',36,390);
+  const msg=TECH_NEWS.join('   •   ')+'   •   ';
+  x.font='600 20px "Space Grotesk", Arial';
+  const mw=x.measureText(msg).width, off=(t*70)%mw;
+  x.save(); x.beginPath(); x.rect(160,352,W-186,44); x.clip();
+  x.fillStyle='#f2f5fa'; x.fillText(msg,168-off,381); x.fillText(msg,168-off+mw,381);
+  x.restore();
   x.fillStyle='#6e7a92'; x.font='500 14px "Space Grotesk", Arial';
-  x.fillText(`${AGENTES.length} agentes · ${STATION_COUNT} estações · ${PAINEL_KAYLA.rodape}`,26,H-16);
+  x.fillText(`${AGENTES.length} agentes 24/7 · ${STATION_COUNT} estações · ${PAINEL_KAYLA.rodape}`,22,424);
+  x.textAlign='right'; x.fillStyle='#6e7a92';
+  x.fillText('métricas Kayla = leitura datada · resto ao vivo',W-22,424); x.textAlign='left';
   panelTex.needsUpdate=true;
 }
 {
@@ -182,15 +227,100 @@ export function drawPanel(t=0){
   const inner=new THREE.Mesh(RB(TW+.1,TH+.1,.06,.02),std({color:0x14181f,roughness:.5,metalness:.4}));
   inner.position.set(TX,TY,-ROOM_D/2+.15); room.add(inner);
   const scr=new THREE.Mesh(new THREE.PlaneGeometry(TW,TH),screenMat(panelTex));
-  scr.position.set(TX,TY,-ROOM_D/2+.185); room.add(scr);
+  scr.position.set(TX,TY,WALL_Z); room.add(scr);
   [[0,TH/2+.1],[0,-TH/2-.1]].forEach(([dx,dy])=>{
     const m=new THREE.Mesh(BOX(TW+.4,.04,.04),neonMat); m.position.set(TX+dx,TY+dy,-ROOM_D/2+.16); room.add(m); });
   [[-TW/2-.1],[TW/2+.1]].forEach(([dx])=>{
     const m=new THREE.Mesh(BOX(.04,TH+.34,.04),neonMat); m.position.set(TX+dx,TY,-ROOM_D/2+.16); room.add(m); });
 }
+
+/* =====================================================================
+   VÍDEO DO YOUTUBE PROJETADO EXATAMENTE SOBRE A JANELA DO TELÃO
+   (CSS3DRenderer: 1 iframe, custo desprezível; some quando não visível)
+===================================================================== */
+export const videoState={ on:true, ready:false, channelName:'—', url:'', index:1 };
+let cssRenderer=null, cssScene=null, cssObj=null, layer=null, frameEl=null, iframe=null;
+let lastSig='';
+const _c1=new THREE.Vector3(), _c2=new THREE.Vector3(), _cam=new THREE.Vector3();
+
+function pickVideo(){
+  const ch=pick(TECH_CHANNELS);
+  const idx=1+Math.floor(Math.random()*6);   /* uploads recentes */
+  videoState.channelName=ch.nome;
+  videoState.index=idx;
+  videoState.url=`https://www.youtube-nocookie.com/embed/videoseries?list=${ch.uploads}&index=${idx}` +
+    `&autoplay=1&mute=1&controls=1&rel=0&modestbranding=1&playsinline=1&loop=1`;
+  return videoState.url;
+}
+export function initVideo(){
+  if(cssRenderer) return;
+  layer=document.createElement('div');
+  layer.id='videoLayer';
+  document.body.appendChild(layer);
+
+  cssRenderer=new CSS3DRenderer();
+  cssRenderer.setSize(innerWidth,innerHeight);
+  cssRenderer.domElement.style.position='absolute';
+  cssRenderer.domElement.style.top='0';
+  cssRenderer.domElement.style.left='0';
+  cssRenderer.domElement.style.pointerEvents='none';
+  layer.appendChild(cssRenderer.domElement);
+
+  frameEl=document.createElement('div');
+  frameEl.className='yt-frame';
+  frameEl.style.pointerEvents='auto';
+  iframe=document.createElement('iframe');
+  iframe.setAttribute('allow','autoplay; encrypted-media; picture-in-picture; fullscreen');
+  iframe.setAttribute('allowfullscreen','');
+  iframe.setAttribute('frameborder','0');
+  iframe.setAttribute('referrerpolicy','strict-origin-when-cross-origin');
+  iframe.setAttribute('title','Canal de tecnologia ao vivo no telão');
+  iframe.src=pickVideo();
+  frameEl.appendChild(iframe);
+
+  cssScene=new THREE.Scene();
+  cssObj=new CSS3DObject(frameEl);
+  cssObj.position.set(SLOT.cx,SLOT.cy,SLOT.z);
+  cssObj.scale.setScalar(SLOT.w/1280);
+  cssScene.add(cssObj);
+  videoState.ready=true;
+}
+export function shuffleVideo(){
+  if(!iframe) return;
+  iframe.src=pickVideo();
+  drawPanel(0);
+}
+export function setVideoOn(on){
+  videoState.on=on;
+  if(layer) layer.style.display=on?'':'none';
+}
+export function resizeVideo(){ if(cssRenderer) cssRenderer.setSize(innerWidth,innerHeight); lastSig=''; }
+export function openVideoExternal(){
+  const u=videoState.url
+    ? videoState.url.replace('youtube-nocookie.com/embed/videoseries','youtube.com/playlist')
+    : 'https://www.youtube.com/results?search_query=tecnologia+not%C3%ADcias+hoje';
+  window.open(u,'_blank','noopener');
+}
+export function updateVideo(){
+  if(!cssRenderer||!videoState.on){ if(layer) layer.style.display='none'; return; }
+  camera.getWorldPosition(_cam);
+  const facing=_cam.z-SLOT.z;                 /* normal da parede = +Z */
+  _c1.set(SLOT.cx-SLOT.w/2,SLOT.cy,SLOT.z).project(camera);
+  _c2.set(SLOT.cx+SLOT.w/2,SLOT.cy,SLOT.z).project(camera);
+  const wpx=Math.abs(_c2.x-_c1.x)*innerWidth*.5;
+  const onScreen=Math.max(_c1.x,_c2.x)>-1.15 && Math.min(_c1.x,_c2.x)<1.15;
+  const visible=facing>1.2 && wpx>70 && onScreen && !document.hidden;
+  layer.style.display=visible?'':'none';
+  if(!visible) return;
+  const e=camera.matrixWorld.elements;
+  const sig=`${e[12].toFixed(3)},${e[13].toFixed(3)},${e[14].toFixed(3)},${camera.zoom.toFixed(4)},${innerWidth}x${innerHeight}`;
+  if(sig===lastSig) return;
+  lastSig=sig;
+  cssRenderer.render(cssScene,camera);
+}
 drawPanel(); redrawFns.push(()=>drawPanel(0));
 
-/* ===================== PAINEL DIGITAL DE EXECUÇÕES (substitui o quadro negro) ===================== */
+/* ===================== PAINEL DIGITAL DE EXECUÇÕES ===================== */
 {
   const PW2=3.3, PH2=1.86, PX2=7.0, PY2=1.92;
   const f=new THREE.Mesh(RB(PW2+.2,PH2+.2,.1,.03),M.dark);
@@ -292,7 +422,9 @@ export function drawTV(t){
   x.fillStyle='#12151d'; x.font='700 15px "Space Grotesk", Arial'; x.fillText('ÚLTIMA',10,H-26); x.fillText('HORA',10,H-9);
   const msg=TV_HEADLINES[Math.floor(t/6)%TV_HEADLINES.length]+'   •   '+TV_HEADLINES[(Math.floor(t/6)+1)%TV_HEADLINES.length]+'   •   ';
   x.font='600 18px "Space Grotesk", Arial'; const mw=x.measureText(msg).width, off=(t*60)%mw;
+  x.save(); x.beginPath(); x.rect(88,H-44,W-92,44); x.clip();
   x.fillStyle='#f2f5fa'; x.fillText(msg,94-off,H-16); x.fillText(msg,94-off+mw,H-16);
+  x.restore();
   tvTex.needsUpdate=true;
 }
 drawTV(0);

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { renderer, camera, controls, state, stats, reduced,
-         neonTargets, ledMats, keyGlowMats, screenMats, sun } from './core.js';
+         neonTargets, ledMats, keyGlowMats, screenMats } from './core.js';
 import { $, rand, toast, hhmmss, ddmmyyyy, desde } from './utils.js';
 import { AGENTES, EQUIPES, STATUS, STATION_COUNT } from './config.js';
 import { robots, robotsGroup } from './robos.js';
@@ -8,7 +8,8 @@ import { frameScene, flyTo } from './camera.js';
 import { applyQuality, setShadows, renderFrame } from './postfx.js';
 import { setMode } from './luz.js';
 import { holoMat } from './moveis.js';
-import { execOrder, execCounts, EXEC_STATUS } from './telas.js';
+import { execOrder, execCounts, EXEC_STATUS, executions } from './telas.js';
+import { videoState, setVideoOn, shuffleVideo, openVideoExternal } from './sala.js';
 
 $('roomInfo').textContent=`${STATION_COUNT} estações · ${stats.monitors} monitores`;
 
@@ -49,6 +50,18 @@ $('tglGlow').onchange=e=>{ state.glow=e.target.checked;
   keyGlowMats.forEach(m=>m.emissiveIntensity=1.8*state.neon*(state.glow?1:.45)); };
 $('tglOrbit').onchange=e=>{ state.orbit=e.target.checked; };
 $('tglLabels').onchange=e=>{ state.labels=e.target.checked; };
+
+/* ---------- telão / vídeo ---------- */
+function refreshVideoInfo(){
+  const el=$('videoInfo');
+  if(el) el.textContent=videoState.ready
+    ? `${videoState.channelName} · vídeo recente #${videoState.index}`
+    : 'carregando canal…';
+}
+$('tglVideo').onchange=e=>{ setVideoOn(e.target.checked);
+  toast(e.target.checked?'Vídeo do telão ligado 📺':'Vídeo do telão desligado'); };
+$('btnVideo').onclick=()=>{ shuffleVideo(); refreshVideoInfo(); toast('Novo vídeo de tecnologia sorteado 🔀'); };
+$('btnVideoOpen').onclick=()=>openVideoExternal();
 
 function setPanel(open){
   document.body.classList.toggle('panel-open',open);
@@ -148,29 +161,83 @@ export function selectRobot(aid,fly){
   if(fly){ const p=new THREE.Vector3(); r.root.getWorldPosition(p); p.y+=1.0; flyTo(p,3.2,750); }
 }
 
-/* ---------- lista de execuções ao vivo ---------- */
+/* =====================================================================
+   LISTA DE EXECUÇÕES — atualização PONTUAL no DOM.
+   Nós criados uma única vez por item; a cada tick só mudamos os valores
+   que realmente mudaram. Sem innerHTML, sem reconstruir, sem piscar,
+   preservando rolagem e estado visual.
+===================================================================== */
 const execList=$('execList');
+const execNodes=new Map();
+const lastCounts={ex:-1,fi:-1,ok:-1};
+let lastStamp='';
+
+function createExecNode(e){
+  const li=document.createElement('li');
+  li.className='exe enter '+e.status;
+  const l1=document.createElement('div'); l1.className='l1';
+  const ag=document.createElement('span'); ag.className='ag';
+  const st=document.createElement('span'); st.className='st';
+  l1.append(ag,st);
+  const tt=document.createElement('div'); tt.className='tt';
+  const bar=document.createElement('div'); bar.className='bar';
+  const fill=document.createElement('i'); bar.appendChild(fill);
+  const l2=document.createElement('div'); l2.className='l2';
+  const id=document.createElement('span'); const meta=document.createElement('span');
+  l2.append(id,meta);
+  li.append(l1,tt,bar,l2);
+  const cor=EQUIPES[e.equipe].cor;
+  ag.textContent=e.nome; ag.style.color=cor;
+  tt.textContent=e.titulo;
+  id.textContent=e.id;
+  const refs={li,ag,st,tt,fill,meta,status:'',pct:-1,metaTxt:''};
+  setTimeout(()=>li.classList.remove('enter'),400);
+  return refs;
+}
+function patchExecNode(n,e){
+  if(n.status!==e.status){
+    n.li.classList.remove('executando','fila','concluido','falha');
+    n.li.classList.add(e.status);
+    n.st.textContent=EXEC_STATUS[e.status].txt;
+    n.st.style.color=EXEC_STATUS[e.status].cor;
+    n.status=e.status;
+  }
+  const pct=Math.round(e.prog*100);
+  if(n.pct!==pct){ n.fill.style.width=pct+'%'; n.pct=pct; }
+  const tempo=(e.status==='concluido'||e.status==='falha')
+    ? `concluído ${desde(e.fim||Date.now())}`
+    : e.status==='fila' ? `criado ${desde(e.inicio)}` : `em curso ${desde(e.inicio)}`;
+  const metaTxt=`${tempo} · ${pct}%`;
+  if(n.metaTxt!==metaTxt){ n.meta.textContent=metaTxt; n.metaTxt=metaTxt; }
+}
 export function renderExecs(){
   const c=execCounts();
-  $('stExec').textContent=c.ex; $('stFila').textContent=c.fi; $('stOk').textContent=c.ok;
-  $('execStamp').textContent=hhmmss();
-  const rows=execOrder().slice(0,12).map(e=>{
-    const st=EXEC_STATUS[e.status], cor=EQUIPES[e.equipe].cor;
-    const pct=Math.round(e.prog*100);
-    const tempo=e.status==='concluido'||e.status==='falha'
-      ? `concluído ${desde(e.fim||Date.now())}`
-      : e.status==='fila' ? `criado ${desde(e.inicio)}` : `em curso ${desde(e.inicio)}`;
-    return `<li class="exe ${e.status}">
-      <div class="l1"><span class="ag" style="color:${cor}">${e.nome}</span>
-        <span class="st" style="color:${st.cor}">${st.txt}</span></div>
-      <div class="tt">${e.titulo}</div>
-      <div class="bar"><i style="width:${pct}%"></i></div>
-      <div class="l2"><span>${e.id}</span><span>${tempo} · ${pct}%</span></div>
-    </li>`;
-  }).join('');
-  execList.innerHTML=rows;
+  if(c.ex!==lastCounts.ex){ $('stExec').textContent=c.ex; lastCounts.ex=c.ex; }
+  if(c.fi!==lastCounts.fi){ $('stFila').textContent=c.fi; lastCounts.fi=c.fi; }
+  if(c.ok!==lastCounts.ok){ $('stOk').textContent=c.ok; lastCounts.ok=c.ok; }
+  const stamp=hhmmss();
+  if(stamp!==lastStamp){ $('execStamp').textContent=stamp; lastStamp=stamp; }
+
+  const alive=new Set();
+  /* ordem estável: mais recentes primeiro; nunca reordenamos nós existentes */
+  const ordered=executions.slice().sort((a,b)=>b.inicio-a.inicio).slice(0,12);
+  ordered.forEach(e=>{
+    alive.add(e.id);
+    let n=execNodes.get(e.id);
+    if(!n){
+      n=createExecNode(e);
+      execNodes.set(e.id,n);
+      execList.insertBefore(n.li,execList.firstChild);
+    }
+    patchExecNode(n,e);
+  });
+  execNodes.forEach((n,id)=>{
+    if(!alive.has(id)){ n.li.remove(); execNodes.delete(id); }
+  });
 }
 renderExecs();
+refreshVideoInfo();
+setTimeout(refreshVideoInfo,600);
 
 /* ---------- clique / hover ---------- */
 const raycaster=new THREE.Raycaster(), ndc=new THREE.Vector2();

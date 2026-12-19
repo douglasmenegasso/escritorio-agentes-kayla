@@ -27,9 +27,9 @@ function novaExec(agent,status,prog=0){
   };
 }
 {
-  const ativos=AGENTES.filter(a=>a.pose!=='guard');
+  const ativos=AGENTES.slice();
   const shuffled=ativos.slice().sort(()=>Math.random()-.5);
-  shuffled.slice(0,MAX_CONC).forEach((a,i)=>executions.push(novaExec(a,'executando',rand(.08,.62))));
+  shuffled.slice(0,MAX_CONC).forEach(a=>executions.push(novaExec(a,'executando',rand(.08,.62))));
   shuffled.slice(MAX_CONC,MAX_CONC+4).forEach(a=>executions.push(novaExec(a,'fila',0)));
   shuffled.slice(0,3).forEach(a=>{
     const e=novaExec(a,'concluido',1); e.fim=Date.now()-rand(20,180)*1000; executions.push(e);
@@ -59,8 +59,7 @@ export function updateExecutions(dt){
   spawnAcc+=speed;
   if(spawnAcc>4.5){
     spawnAcc=0;
-    const ativos=AGENTES.filter(a=>a.pose!=='guard');
-    executions.unshift(novaExec(pick(ativos),'fila',0));
+    executions.unshift(novaExec(pick(AGENTES),'fila',0));
   }
   while(executions.length>16){
     const idx=executions.map((e,i)=>({e,i})).filter(o=>o.e.status==='concluido'||o.e.status==='falha')
@@ -223,8 +222,8 @@ TEX.pesq=addScreen(SW,SH,(x,t,W,H)=>{
 },.85);
 
 const LOGS=['[kayla] pedido #1042 sincronizado','[automail] 3 e-mails classificados','[djc] pauta das 21h aprovada',
-  '[conselho] relatório de custos gerado','[sentinela] perímetro verificado','[kayla] novo cadastro aprovado',
-  '[qwen] deploy edge function ok','[nano] 4 criativos exportados'];
+  '[conselho] relatório de custos gerado','[kayla] novo cadastro aprovado','[qwen] deploy edge function ok',
+  '[nano] 4 criativos exportados','[core] pipeline contínuo 24/7'];
 TEX.core=addScreen(SW,SH,(x,t,W,H)=>{
   x.fillStyle='#0f1622'; x.fillRect(0,0,W,H);
   x.textAlign='left'; x.fillStyle='#ffd47e'; x.font='800 16px Unbounded, Arial'; x.fillText('NÚCLEO J.A.R.V.I.S.',12,24);
@@ -327,5 +326,5 @@ TEX.execWall=addScreen(768,432,(x,t,W,H)=>{
   });
   const c=execCounts();
   x.fillStyle='#7f8ca4'; x.font='500 15px "Space Grotesk", Arial';
-  x.fillText(`${c.ex} executando · ${c.fi} na fila · ${c.ok} concluídas · horário do seu sistema`,26,H-20);
+  x.fillText(`${c.ex} executando · ${c.fi} na fila · ${c.ok} concluídas · equipe 24/7`,26,H-20);
 },.45);

@@ -9,20 +9,33 @@ const FRAME_PTS=[
 ].map(p=>new THREE.Vector3(...p));
 
 const _fr=new THREE.Vector3(),_fu=new THREE.Vector3(),_fv=new THREE.Vector3(),_pan=new THREE.Vector3();
-const fwd=new THREE.Vector3(), right=new THREE.Vector3(), upv=new THREE.Vector3(0,1,0);
+const axisX=new THREE.Vector3(), axisY=new THREE.Vector3(), mv=new THREE.Vector3();
 let interacting=false;
 const keys=new Set();
+
+/* =====================================================================
+   MOUSE — arrastar MOVE o escritório (mesmo sentido das setas).
+   Botão direito (ou Shift + arrastar) gira 360°. Roda dá zoom.
+===================================================================== */
+controls.mouseButtons={ LEFT:THREE.MOUSE.PAN, MIDDLE:THREE.MOUSE.DOLLY, RIGHT:THREE.MOUSE.ROTATE };
+controls.touches={ ONE:THREE.TOUCH.PAN, TWO:THREE.TOUCH.DOLLY_ROTATE };
+function leftMode(rotate){
+  controls.mouseButtons.LEFT = rotate ? THREE.MOUSE.ROTATE : THREE.MOUSE.PAN;
+}
+addEventListener('keydown',e=>{ if(e.key==='Shift') leftMode(true); });
+addEventListener('keyup',e=>{ if(e.key==='Shift') leftMode(false); });
+addEventListener('blur',()=>{ leftMode(false); keys.clear(); });
 
 controls.addEventListener('start',()=>{ state.tween=null; interacting=true; });
 controls.addEventListener('end',()=>{ interacting=false; });
 
+const MOVE_KEYS=['w','a','s','d','q','z','arrowup','arrowdown','arrowleft','arrowright'];
 addEventListener('keydown',e=>{
   if(/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
   const k=e.key.toLowerCase();
-  if(['w','a','s','d','q','z','arrowup','arrowdown','arrowleft','arrowright'].includes(k)){ keys.add(k); e.preventDefault(); }
+  if(MOVE_KEYS.includes(k)){ keys.add(k); e.preventDefault(); }
 });
 addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));
-addEventListener('blur',()=>keys.clear());
 
 export function orientFor(a){
   if(a>=1.45) return {az:Math.PI/4,      el:27*Math.PI/180, key:0};
@@ -87,19 +100,26 @@ export function updateCamera(dt){
       controls.target.lerp(p,Math.min(1,dt*3));
     }
   }
-  /* voo livre: WASD / setas no plano da câmera, Q/Z sobe e desce */
+
+  /* =====================================================================
+     TECLADO — o escritório segue a seta, exatamente como no arrastar.
+     usamos os eixos reais da câmera (mesmos do pan do OrbitControls):
+     seta direita  -> conteúdo vai para a direita  -> câmera anda para -X
+     seta esquerda -> conteúdo vai para a esquerda -> câmera anda para +X
+     seta cima     -> conteúdo sobe                -> câmera anda para -Y
+     seta baixo    -> conteúdo desce               -> câmera anda para +Y
+  ===================================================================== */
   if(keys.size){
-    const sp=(state.frustum/camera.zoom)*1.5*state.flySpeed*dt;
-    camera.getWorldDirection(fwd); fwd.y=0;
-    if(fwd.lengthSq()<1e-6) fwd.set(0,0,-1);
-    fwd.normalize();
-    right.crossVectors(fwd,upv).normalize().negate();
-    const mv=new THREE.Vector3();
-    if(keys.has('w')||keys.has('arrowup'))    mv.addScaledVector(fwd,sp);
-    if(keys.has('s')||keys.has('arrowdown'))  mv.addScaledVector(fwd,-sp);
-    if(keys.has('a')||keys.has('arrowleft'))  mv.addScaledVector(right,-sp);
-    if(keys.has('d')||keys.has('arrowright')) mv.addScaledVector(right,sp);
-    if(keys.has('q')) mv.y+=sp;
+    const e=camera.matrixWorld.elements;
+    axisX.set(e[0],e[1],e[2]).normalize();
+    axisY.set(e[4],e[5],e[6]).normalize();
+    const sp=(state.frustum/camera.zoom)*1.6*state.flySpeed*dt;
+    mv.set(0,0,0);
+    if(keys.has('d')||keys.has('arrowright')) mv.addScaledVector(axisX,-sp);
+    if(keys.has('a')||keys.has('arrowleft'))  mv.addScaledVector(axisX, sp);
+    if(keys.has('w')||keys.has('arrowup'))    mv.addScaledVector(axisY,-sp);
+    if(keys.has('s')||keys.has('arrowdown'))  mv.addScaledVector(axisY, sp);
+    if(keys.has('q')) mv.y+=sp;   /* altitude da câmera */
     if(keys.has('z')) mv.y-=sp;
     if(mv.lengthSq()>0){
       state.tween=null;
@@ -107,6 +127,7 @@ export function updateCamera(dt){
       if(controls.target.y<.15){ const d=.15-controls.target.y; controls.target.y+=d; camera.position.y+=d; }
     }
   }
+
   controls.autoRotate=state.orbit&&!interacting&&!state.tween&&!state.faceView;
   controls.autoRotateSpeed=state.orbitSpeed;
   controls.update();

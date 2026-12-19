@@ -11,6 +11,12 @@ const HIPS_STAND=.86;
 const jointMat=M.joint, goldMat=M.gold;
 const ringMat=glowMat(0xf5b942,2.4);
 
+/* alturas conferidas com o assento de cada cadeira:
+   gamer  -> topo do assento ≈ 0,562  -> quadril 0,62
+   conselho -> topo do assento ≈ 0,535 -> quadril 0,60
+   coxa -1.25 / joelho +1.45 deixam os pés apoiados no piso. */
+const SEAT={ desk:{hips:.62,thigh:-1.25,knee:1.45}, meet:{hips:.60,thigh:-1.25,knee:1.45} };
+
 function facePanelGeo(w,h,sag){
   const g=new THREE.PlaneGeometry(w,h,14,1);
   const R=(w*w)/(8*sag)+sag/2,p=g.attributes.position;
@@ -95,8 +101,13 @@ function buildRobot(a){
   const reactorMat=std({color:0x1a0c0a,emissive:a.reator||0x63e7ff,emissiveIntensity:3.2,roughness:.3});
   const root=new THREE.Group(); root.position.set(a.pos[0],0,a.pos[1]); root.rotation.y=a.rot;
   root.userData.aid=a.id; root.userData.dynamic=true; robotsGroup.add(root);
-  const seated=a.pose==='desk'||a.pose==='meet';
-  const hipsSeat=a.pose==='meet'?.56:.58;
+
+  const chair=chairByAgent[a.id]||null;
+  const wantsSit=(a.pose==='desk'||a.pose==='meet');
+  const seated=wantsSit&&!!chair;                 /* nunca senta sem cadeira */
+  const seatCfg=a.pose==='meet'?SEAT.meet:SEAT.desk;
+  const hipsSeat=seated?seatCfg.hips:HIPS_STAND;
+
   const hips=new THREE.Group(); hips.position.y=seated?hipsSeat:HIPS_STAND; root.add(hips);
   hips.add(new THREE.Mesh(RB(.175,.12,.13,.045),armor));
   const abdomen=new THREE.Mesh(SPH(1,16,10),jointMat);
@@ -151,35 +162,11 @@ function buildRobot(a){
     :{shL:-.1,shR:-.35,elL:-.15,elR:-.5};
   if(a.pose==='point'){ seatBase.shR=-2.15; seatBase.elR=-.25; seatBase.shL=-.12; }
 
-  let flash=null,flashCone=null,flashHand=null,flashBelt=null,flashLensMat=null;
-  if(a.pose==='guard'){
-    flashHand=new THREE.Group(); armR.hand.add(flashHand);
-    const body=new THREE.Mesh(CYL(.02,.025,.13,10),M.dark);
-    body.rotation.x=Math.PI/2; body.position.set(0,-.015,.075); flashHand.add(body);
-    const grip=new THREE.Mesh(TOR(.024,.005,Math.PI*2,12),jointMat); grip.position.set(0,-.015,.06); flashHand.add(grip);
-    flashLensMat=std({color:0x443311,emissive:0xffe9b0,emissiveIntensity:3.5});
-    const lens=new THREE.Mesh(CYL(.023,.023,.01,10),flashLensMat);
-    lens.rotation.x=Math.PI/2; lens.position.set(0,-.015,.145); flashHand.add(lens);
-    flash=new THREE.SpotLight(0xfff0c8,46,15,.46,.5,1.6); flash.position.set(0,-.015,.155); flashHand.add(flash);
-    const ft=new THREE.Object3D(); ft.position.set(0,.3,3.2); root.add(ft); flash.target=ft;
-    flashCone=new THREE.Mesh(new THREE.ConeGeometry(.7,2.8,18,1,true),
-      new THREE.MeshBasicMaterial({color:0xffe9b0,transparent:true,opacity:.08,
-        blending:THREE.AdditiveBlending,side:THREE.DoubleSide,depthWrite:false}));
-    flashCone.rotation.x=-Math.PI/2; flashCone.position.set(0,-.015,1.5); flashHand.add(flashCone);
-    flashBelt=new THREE.Group(); hips.add(flashBelt);
-    const pouch=new THREE.Mesh(RB(.05,.075,.045,.012),jointMat); pouch.position.set(.115,-.035,.02); flashBelt.add(pouch);
-    const bb=new THREE.Mesh(CYL(.018,.022,.10,10),M.dark); bb.position.set(.115,-.02,.045); bb.rotation.x=.25; flashBelt.add(bb);
-    const bl=new THREE.Mesh(CYL(.021,.021,.008,10),std({color:0x1a1d24,roughness:.5,metalness:.3}));
-    bl.position.set(.115,-.068,.058); bl.rotation.x=.25; flashBelt.add(bl);
-    const clip=new THREE.Mesh(BOX(.012,.03,.008),goldMat); clip.position.set(.115,.005,.004); flashBelt.add(clip);
-    flashBelt.visible=false;
-  }
-
   const labelFull=labelSprite(a,false), labelMini=labelSprite(a,true);
-  const labelY=seated?1.60:1.90;
+  const labelY=seated?1.66:1.90;
   labelFull.position.y=labelY; labelMini.position.y=labelY;
   root.add(labelFull,labelMini);
-  const bubble=makeBubble(); bubble.sp.position.y=seated?1.52:1.80; root.add(bubble.sp);
+  const bubble=makeBubble(); bubble.sp.position.y=seated?1.58:1.80; root.add(bubble.sp);
   const ring=new THREE.Mesh(TOR(.32,.018,Math.PI*2,28),ringMat);
   ring.rotation.x=Math.PI/2; ring.position.y=.03; ring.visible=false; root.add(ring);
   root.traverse(o=>{ o.userData.aid=a.id; });
@@ -189,20 +176,16 @@ function buildRobot(a){
     faceAcc:rand(0,.07),
     seatBase,standBase:{shL:-.12,shR:-.12,elL:-.25,elR:-.25},
     home:{x:a.pos[0],z:a.pos[1],rot:a.rot,seated,hipsSeat},
-    chair:chairByAgent[a.id]||null,
-    poseT:seated?0:1,mode:a.pose==='guard'?'patrol':'home',
+    seatCfg, chair,
+    poseT:seated?0:1,mode:'home',
     path:null,pathIdx:0,walkPh:rand(0,Math.PI*2),group:null,
-    phase:rand(0,Math.PI*2),flash,flashCone,flashHand,flashBelt,flashLensMat,patrol:{idx:0,pause:0}};
-  /* peças fixas do robô não recalculam matriz local (mesmo visual, menos CPU) */
+    phase:rand(0,Math.PI*2)};
   const dyn=new Set([ring,labelFull,labelMini,bubble.sp]);
   root.traverse(o=>{ if(o.isMesh&&!dyn.has(o)){ o.updateMatrix(); o.matrixAutoUpdate=false; } });
   drawFace(r,0); robots.push(r);
 }
 AGENTES.forEach(buildRobot);
-export const guard=robots.find(r=>r.a.pose==='guard');
 export const bambino=robots.find(r=>r.a.id==='bambino');
-const PATROL=[[0.6,7.0],[10.1,7.0],[10.1,-1.6],[2.6,-2.8]];
-const GUARD_POST=[0.6,7.0];
 
 /* ===================== NAVEGAÇÃO ===================== */
 const OBST=[
@@ -254,6 +237,13 @@ function sendTo(r,tx,tz,mode){
   if(!p) return false;
   r.path=p; r.pathIdx=0; r.mode=mode; return true;
 }
+/* volta para casa sem nunca "sentar no vazio" */
+function goHome(r){
+  if(sendTo(r,r.home.x,r.home.z,'return')) return;
+  r.root.position.set(r.home.x,r.root.position.y,r.home.z);
+  r.root.rotation.y=r.home.rot;
+  r.path=null; r.pathIdx=0; r.mode='home';
+}
 
 /* ===================== VIDA SOCIAL ===================== */
 const DIALOGOS=[
@@ -272,7 +262,7 @@ function tryStartConvo(){
   const free=SPOTS.map((s,i)=>i).filter(i=>!spotBusy[i]); if(!free.length) return;
   const si=free[Math.floor(Math.random()*free.length)],spot=SPOTS[si];
   const deskAway=robots.filter(r=>r.a.pose==='desk'&&r.mode!=='home').length;
-  let cands=robots.filter(r=>r.mode==='home'&&r.a.pose!=='guard'&&state.faceView!==r);
+  let cands=robots.filter(r=>r.mode==='home'&&state.faceView!==r);
   cands.sort(()=>Math.random()-.5);
   const want=Math.random()<.4?3:2; const members=[]; let away=deskAway;
   for(const r of cands){
@@ -306,8 +296,7 @@ export function updateGroups(dt,t){
         if(g.lineIdx<g.lines.length){ showLine(g,g.lineIdx); g.lineTimer=3.1; }
         else g.members.forEach(r=>{ r.bubble.sp.visible=false; r.bubble.scale=0; }); }
       if(g.timer<=0){
-        g.members.forEach(r=>{ r.bubble.sp.visible=false; r.bubble.scale=0; r.group=null;
-          if(!sendTo(r,r.home.x,r.home.z,'return')) r.mode='home'; });
+        g.members.forEach(r=>{ r.bubble.sp.visible=false; r.bubble.scale=0; r.group=null; goHome(r); });
         spotBusy[g.si]=false; groups.splice(i,1);
       }
     }
@@ -322,27 +311,6 @@ export function updateRobot(r,dt,t){
     camera.getWorldPosition(camWorld); camLocal.copy(camWorld); r.root.worldToLocal(camLocal);
     r.root.rotation.y=angleLerp(r.root.rotation.y,Math.atan2(camLocal.x,camLocal.z),Math.min(1,dt*2.6));
     r.head.rotation.y=lerp(r.head.rotation.y,0,Math.min(1,dt*3));
-  } else if(r.mode==='patrol'){
-    const P=r.patrol;
-    if(state.night){
-      if(P.pause>0) P.pause-=dt*sp;
-      else{
-        const wp=PATROL[P.idx],pos=r.root.position;
-        const dx=wp[0]-pos.x,dz=wp[1]-pos.z,dist=Math.hypot(dx,dz);
-        if(dist<.08){ P.idx=(P.idx+1)%PATROL.length; P.pause=1.4; }
-        else{ moving=true; const step=Math.min(dist,1.15*dt*sp);
-          pos.x+=dx/dist*step; pos.z+=dz/dist*step;
-          r.root.rotation.y=angleLerp(r.root.rotation.y,Math.atan2(dx,dz),Math.min(1,dt*6));
-          r.walkPh+=dt*sp*7.2; } }
-      if(!moving) r.head.rotation.y=Math.sin(t*.9)*.6;
-    } else {
-      const pos=r.root.position;
-      pos.x+=(GUARD_POST[0]-pos.x)*Math.min(1,dt*1.8);
-      pos.z+=(GUARD_POST[1]-pos.z)*Math.min(1,dt*1.8);
-      r.root.rotation.y=angleLerp(r.root.rotation.y,Math.PI/2,Math.min(1,dt*2.4));
-      r.head.rotation.y=Math.sin(t*.5)*.4;
-    }
-    swing=moving?.42:0; r.poseT=1;
   } else if(r.mode==='walk'||r.mode==='return'){
     const wp=r.path[r.pathIdx],pos=r.root.position;
     const dx=wp[0]-pos.x,dz=wp[1]-pos.z,dist=Math.hypot(dx,dz);
@@ -357,17 +325,26 @@ export function updateRobot(r,dt,t){
     const [sx,sz]=r.group.spot;
     r.root.rotation.y=angleLerp(r.root.rotation.y,Math.atan2(sx-r.root.position.x,sz-r.root.position.z),Math.min(1,dt*4));
   } else if(r.mode==='home'){
-    r.root.rotation.y=angleLerp(r.root.rotation.y,r.home.rot,Math.min(1,dt*2));
+    /* garantia: em casa, o robô converge exatamente para o assento da sua cadeira */
+    const pos=r.root.position;
+    const dx=r.home.x-pos.x, dz=r.home.z-pos.z;
+    if(dx*dx+dz*dz>1e-5){ const k=Math.min(1,dt*6); pos.x+=dx*k; pos.z+=dz*k; }
+    else { pos.x=r.home.x; pos.z=r.home.z; }
+    r.root.rotation.y=angleLerp(r.root.rotation.y,r.home.rot,Math.min(1,dt*3));
   }
-  const nearHome=Math.hypot(r.root.position.x-r.home.x,r.root.position.z-r.home.z)<.4;
-  if(r.chair&&nearHome) r.chair.rotation.y=r.root.rotation.y;
-  const away=r.mode!=='home'&&r.mode!=='patrol';
-  const target=(away||r.mode==='patrol')?1:(r.home.seated?0:1);
+  if(r.chair){
+    const near=Math.hypot(r.root.position.x-r.home.x,r.root.position.z-r.home.z)<.35;
+    if(near){ r.chair.position.x=r.home.x; r.chair.position.z=r.home.z; r.chair.rotation.y=r.root.rotation.y; }
+  }
+  const away=r.mode!=='home';
+  const canSit=r.home.seated&&!!r.chair;
+  const target=(away||!canSit)?1:0;
   r.poseT=lerp(r.poseT,target,Math.min(1,dt*3));
-  const pose=r.poseT,seatHips=r.home.seated?r.home.hipsSeat:HIPS_STAND;
+  const pose=r.poseT;
+  const seatHips=canSit?r.home.hipsSeat:HIPS_STAND;
   const bob=Math.sin(t*1.3*sp+ph)*.012;
   r.hips.position.y=lerp(seatHips,HIPS_STAND,pose)+bob+(moving?Math.abs(Math.sin(r.walkPh))*.025:0);
-  const sT=r.home.seated?-1.45:0,sK=r.home.seated?1.45:0;
+  const sT=canSit?r.seatCfg.thigh:0, sK=canSit?r.seatCfg.knee:0;
   r.legL.th.rotation.x=lerp(sT,Math.sin(r.walkPh)*swing,pose);
   r.legR.th.rotation.x=lerp(sT,-Math.sin(r.walkPh)*swing,pose);
   r.legL.kn.rotation.x=lerp(sK,Math.max(0,-Math.sin(r.walkPh))*.55*swing,pose);
@@ -386,7 +363,6 @@ export function updateRobot(r,dt,t){
   else { r.head.rotation.x=0; if(r.mode==='home') r.head.rotation.y=Math.sin(t*.45*sp+ph)*.22; }
   if(!frozen&&r.mode==='home'&&r.a.pose==='desk'&&pose<.5){
     elL=sb.elL+Math.sin(t*9*sp+ph)*.07; elR=sb.elR+Math.cos(t*9.6*sp+ph)*.07; }
-  if(!frozen&&r.mode==='patrol'&&state.night){ shR=-1.15+Math.sin(t*2)*.03; elR=-.15; }
   r.armL.sh.rotation.x=shL; r.armR.sh.rotation.x=shR;
   r.armL.el.rotation.x=elL; r.armR.el.rotation.x=elR;
   const hi=(state.hovered===r||state.selected===r)?1:0;
@@ -430,7 +406,7 @@ export function layoutLabels(){
     r.labelFull.visible=false; r.labelMini.visible=false;
     if(!state.labels) return;
     if(state.faceView===r&&camera.zoom>3) return;
-    r.root.getWorldPosition(_pv); _pv.y+=r.bubble.sp.visible?(r.home.seated?1.52:1.80):r.labelY;
+    r.root.getWorldPosition(_pv); _pv.y+=r.bubble.sp.visible?(r.home.seated?1.58:1.80):r.labelY;
     _pv.project(camera);
     const sx=(_pv.x*.5+.5)*innerWidth, sy=(-_pv.y*.5+.5)*innerHeight;
     if(_pv.z>1||sx<-80||sx>innerWidth+80||sy<64||sy>innerHeight-14) return;
@@ -438,8 +414,7 @@ export function layoutLabels(){
       const pw=r.bubble.sp.userData.px, s=r.bubble.scale;
       placedRects.push({x:sx-pw.w*s/2,y:sy-pw.h*s,w:pw.w*s,h:pw.h*s}); return;
     }
-    const cands=r.a.lead?[r.labelFull,r.labelMini]:[r.labelFull,r.labelMini];
-    for(const sp of cands){
+    for(const sp of [r.labelFull,r.labelMini]){
       const pw=sp.userData.px;
       const rect={x:sx-pw.w/2,y:sy-pw.h,w:pw.w,h:pw.h};
       if(r.a.lead||!placedRects.some(o=>overlaps(rect,o))){

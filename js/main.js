@@ -1,14 +1,15 @@
 import * as THREE from 'three';
-import { renderer, camera, controls, state, ledMats, keyGlowMats, sun, weak } from './core.js';
+import { renderer, camera, state, ledMats, keyGlowMats } from './core.js';
 import { $, clamp, hideLoader, fail, toast, redrawFns, freezeStatic, TAU } from './utils.js';
-import { room, drawPanel, drawTV, clockHands } from './sala.js';
+import { room, drawPanel, drawTV, clockHands,
+         initVideo, updateVideo, resizeVideo } from './sala.js';
 import { screenJobs, updateExecutions } from './telas.js';
 import { holoGroup } from './moveis.js';
 import { robots, updateGroups, updateRobot, layoutLabels, bambino } from './robos.js';
 import { renderFrame, QUALITY, applyQuality, initialQuality } from './postfx.js';
 import { applyMode, setMode } from './luz.js';
 import { frameScene, refit, orientFor, flyTo, updateCamera } from './camera.js';
-import { renderExecs, selectRobot } from './ui.js';
+import { renderExecs } from './ui.js';
 
 try{
   state.quality=initialQuality;
@@ -18,13 +19,15 @@ try{
   camera.zoom=1.04; camera.updateProjectionMatrix();
   setMode(true);
 
-  /* congela matrizes de tudo que é estático (grande ganho de CPU) */
   freezeStatic(room);
+  initVideo();
+  resizeVideo();
 
   function onResize(){
     const a=innerWidth/innerHeight, key=orientFor(a).key;
     if(key!==state.orientKey) frameScene(!state.selected); else refit();
     renderer.setSize(innerWidth,innerHeight);
+    resizeVideo();
   }
   addEventListener('resize',onResize);
 
@@ -42,7 +45,6 @@ try{
   let panelAcc=0,tvAcc=0,execAcc=0,shadowTick=0;
   flyTo(controls.target.clone(),1,700);
   setTimeout(hideLoader,1500);
-  /* o J.A.R.V.I.S. é apresentado assim que a cena abre */
   setTimeout(()=>{ if(bambino) toast('👑 Bambino (J.A.R.V.I.S.) está na primeira estação, à esquerda'); },2600);
 
   function animate(){
@@ -56,7 +58,6 @@ try{
     applyMode();
 
     ledHue=(ledHue+dt*.02)%1;
-    const gm=state.glow?1:.45;
     ledMats.forEach((m,i)=>m.emissive.setHSL((ledHue+i*.17)%1,.85,.6));
     keyGlowMats.forEach((m,i)=>m.emissive.setHSL((ledHue+.15+i*.11)%1,.85,.55));
 
@@ -85,13 +86,13 @@ try{
     tvAcc+=dt; if(tvAcc>.5*mul){ drawTV(t); tvAcc=0; }
     execAcc+=dt; if(execAcc>.5){ renderExecs(); execAcc=0; }
 
-    /* sombras em cadência: menos passes, mesma leitura visual */
     if(renderer.shadowMap.enabled){
       shadowTick++;
       if(shadowTick%QUALITY[state.quality].shadowEvery===0) renderer.shadowMap.needsUpdate=true;
     }
 
     renderFrame();
+    updateVideo();
     if(!firstFrame){ firstFrame=true; hideLoader(); }
 
     frames++; fpsTime+=dt;

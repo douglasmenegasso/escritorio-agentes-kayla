@@ -3,11 +3,12 @@ import {
   renderer, scene, state, hemi, sun, fill, roomLights, pendantMat, BG_DAY, BG_NIGHT
 } from './core.js';
 import { backdropMat } from './sala.js';
-import { guard } from './robos.js';
 import { clamp, lerp, $ } from './utils.js';
 
 const cSunDay=new THREE.Color(0xfff0d6), cSunNight=new THREE.Color(0x86a0d4), tmpC=new THREE.Color();
 
+/* Dia e noite são apenas iluminação: a equipe trabalha 24/7,
+   sem guarda, sem ronda e sem cochilo. */
 export function applyMode(){
   const t=clamp(state.modeT,0,1);
   hemi.intensity=lerp(.42,.20,t);
@@ -21,12 +22,6 @@ export function applyMode(){
   scene.fog.color.copy(scene.background);
   backdropMat.color.copy(tmpC.copy(scene.background).multiplyScalar(.84));
   pendantMat.emissiveIntensity=lerp(1.1,2.6,t)*(state.glow?1:.5);
-  const night=t>.5;
-  if(guard&&guard.flash){
-    guard.flash.visible=night; guard.flashCone.visible=night;
-    guard.flashHand.visible=night; guard.flashBelt.visible=!night;
-    guard.flashLensMat.emissiveIntensity=night?3.5:0;
-  }
 }
 
 export function setMode(night){
