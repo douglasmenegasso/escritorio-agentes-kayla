@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { renderer, camera, state, ledMats, keyGlowMats } from './core.js';
+import { renderer, camera, controls, state, ledMats, keyGlowMats } from './core.js';
 import { $, clamp, hideLoader, fail, toast, redrawFns, freezeStatic, TAU } from './utils.js';
 import { room, drawPanel, drawTV, clockHands,
          initVideo, updateVideo, resizeVideo } from './sala.js';
