@@ -14,6 +14,7 @@
 <body>
 <div id="app"></div>
 <div id="vignette"></div>
+<div id="labels" aria-hidden="true"></div>
 
 <header id="topbar">
   <div class="brand">
@@ -25,7 +26,7 @@
   </div>
   <div class="spacer"></div>
   <span class="chip" id="clockChip"><span class="live"></span><span class="date-part" id="clockDate">--/--/----</span><span class="sep">·</span><span id="clockTime">--:--:--</span></span>
-  <button class="iconbtn" id="btnMode" title="Alternar dia/noite (N)"><span id="modeIcon">🌙</span><span id="modeLabel">Noite</span></button>
+  <button class="iconbtn" id="btnMode" title="Ciclo: Auto → Dia → Noite (N)"><span id="modeIcon">🕒</span><span id="modeLabel">Auto</span></button>
   <button class="iconbtn" id="btnExec" aria-expanded="true" title="Lista de execuções (X)">🗂 Execuções</button>
   <span class="chip" id="fpsChip"><b class="fps-ok">60</b>&nbsp;fps</span>
   <button class="iconbtn" id="btnPanel" aria-expanded="true" title="Controles (C)">⚙ Controles</button>
@@ -61,9 +62,11 @@
       <div class="sec-title">Ambiente</div>
       <div class="sec-sub" id="roomInfo">— estações · — monitores</div>
       <div class="seg">
+        <button id="segAuto" class="active">🕒 Auto</button>
         <button id="segDia">☀ Dia</button>
-        <button id="segNoite" class="active">🌙 Noite</button>
+        <button id="segNoite">🌙 Noite</button>
       </div>
+      <div class="sec-sub" id="modeInfo">Auto · seguindo o relógio do seu sistema</div>
       <div class="row"><label>Qualidade gráfica</label>
         <select id="selQuality"><option value="alta">Alta</option><option value="media">Média</option><option value="baixa">Leve</option></select>
       </div>
@@ -72,8 +75,8 @@
     </div>
     <div class="sec">
       <div class="sec-title">TV da DJC · Canal Tech</div>
-      <div class="sec-sub" id="videoInfo">carregando canal…</div>
-      <div class="row"><label>Vídeo na TV</label><label class="tgl"><input type="checkbox" id="tglVideo" checked><span></span></label></div>
+      <div class="sec-sub" id="videoInfo">TV desligada</div>
+      <div class="row"><label>Vídeo na TV</label><label class="tgl"><input type="checkbox" id="tglVideo"><span></span></label></div>
       <div class="btn2">
         <button class="btn" id="btnVideo">🔀 Trocar vídeo</button>
         <button class="btn" id="btnSound">🔇 Som</button>
