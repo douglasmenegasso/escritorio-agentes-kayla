@@ -69,6 +69,17 @@ const [panelC,panelX]=makeCanvas(1280,448); const panelTex=canvasTex(panelC);
 const TW=12, TH=4.2, TX=-3.4, TY=3.25;
 const WALL_Z=-ROOM_D/2+.185;
 
+const _pvis=new THREE.Vector3();
+export function panelVisible(){
+  if(camera.position.z<=-7.8) return false;
+  _pvis.set(TX,TY,WALL_Z).project(camera);
+  return _pvis.z<=1&&Math.abs(_pvis.x)<2.2&&Math.abs(_pvis.y)<2.2;
+}
+export function tvVisible(){
+  if(camera.position.x<=-ROOM_W/2+.1) return false;
+  _pvis.set(-ROOM_W/2+.1,3.55,0.35).project(camera);
+  return _pvis.z<=1&&Math.abs(_pvis.x)<2.2&&Math.abs(_pvis.y)<2.2;
+}
 export function drawPanel(t=0){
   const x=panelX,W=1280,H=448;
   const g=x.createLinearGradient(0,0,0,H); g.addColorStop(0,'#0a1120'); g.addColorStop(1,'#101e33');
@@ -314,18 +325,20 @@ export function drawTV(t){
   x.fillStyle='#ffffff'; x.font='800 54px Unbounded, Arial'; x.fillText('DJC',34,92);
   x.fillStyle='#f5b942'; x.font='600 25px "Space Grotesk", Arial'; x.fillText('NOTÍCIAS · CANAL TECH',36,124);
   const pul=.5+.5*Math.sin(t*4);
-  x.fillStyle=`rgba(239,68,68,${.5+.5*pul})`; rr(x,W-168,30,138,40,9); x.fill();
+  const on=videoState.on;
+  x.fillStyle=on?`rgba(239,68,68,${.5+.5*pul})`:'rgba(120,130,148,.55)';
+  rr(x,W-168,30,138,40,9); x.fill();
   x.fillStyle='#fff'; x.font='700 21px "Space Grotesk", Arial';
-  x.fillText(videoState.url?'● CARREGANDO':'● SEM SINAL',W-158,57);
+  x.fillText(on?(videoState.url?'● CARREGANDO':'● SEM SINAL'):'● DESLIGADA',W-158,57);
   x.textAlign='right'; x.fillStyle='rgba(255,255,255,.9)'; x.font='700 30px "Space Grotesk", Arial';
   x.fillText(hhmmss(),W-30,116);
   x.fillStyle='rgba(255,255,255,.6)'; x.font='500 17px "Space Grotesk", Arial';
   x.fillText(ddmmyyyy(),W-30,142); x.textAlign='left';
   x.fillStyle='#e9eff9'; x.font='600 25px "Space Grotesk", Arial';
-  const head=videoState.status||TECH_NEWS[Math.floor(t/6)%TECH_NEWS.length];
+  const head=on?(videoState.status||TECH_NEWS[Math.floor(t/6)%TECH_NEWS.length]):'TV desligada · ligue no painel';
   fitText(x,head,W-70); x.fillText(head,34,236);
   x.fillStyle='#9fb4d8'; x.font='500 18px "Space Grotesk", Arial';
-  const sub=videoState.handle?`${videoState.channelName} · ${videoState.handle}`:'sintonizando um dos seus 16 canais…';
+  const sub=on&&videoState.handle?`${videoState.channelName} · ${videoState.handle}`:'16 canais inscritos · você escolhe quando ligar';
   fitText(x,sub,W-70); x.fillText(sub,34,266);
   const scan=(t*90)%H;
   x.fillStyle='rgba(79,216,255,.09)'; x.fillRect(0,scan,W,4);
@@ -374,9 +387,9 @@ export function drawTV(t){
    • PROJEÇÃO: afim 2D sobre a TV (câmera ortográfica) — SEM CSS3D.
 ===================================================================== */
 export const videoState={
-  on:true, ready:false, muted:true, busy:false, live:false, confirmed:false,
+  on:false, ready:false, muted:true, busy:false, live:false, confirmed:false,
   channelName:'', handle:'', videoId:'', title:'', published:'',
-  url:'', status:'sintonizando…', warn:'', onUpdate:null
+  url:'', status:'TV desligada', warn:'', onUpdate:null
 };
 const FRAME_W=1280, FRAME_H=720;
 let layer=null, frameEl=null, iframe=null;
@@ -477,7 +490,10 @@ function tune(){
   playCurrent(my);
 }
 
-export function initVideo(){
+/* A TV nasce DESLIGADA: nenhum iframe, nenhum DOM de vídeo e nenhuma rede do
+   YouTube até o usuário ligar. Ao desligar, o iframe é destruído de verdade
+   (não só pausado), liberando CPU/GPU/rede. */
+function ensurePlayer(){
   if(layer) return;
   layer=document.createElement('div');
   layer.id='videoLayer';
@@ -501,11 +517,21 @@ export function initVideo(){
   frameEl.appendChild(iframe);
   layer.appendChild(frameEl);
   document.body.appendChild(layer);
-  videoState.ready=true;
-  notify();
-  tune();
 }
-export function shuffleVideo(){ if(videoState.ready) tune(); }
+function teardownPlayer(){
+  token++; clearTimers();
+  if(iframe){ try{ iframe.src='about:blank'; }catch(_){} }
+  if(layer&&layer.parentNode) layer.parentNode.removeChild(layer);
+  layer=null; frameEl=null; iframe=null;
+  videoState.url=''; videoState.live=false; videoState.confirmed=false; videoState.busy=false;
+  videoState.channelName=''; videoState.handle=''; videoState.title=''; videoState.warn='';
+  videoState.status='TV desligada';
+}
+export function initVideo(){
+  videoState.ready=true;
+  notify(); drawTV(0);
+}
+export function shuffleVideo(){ if(videoState.ready&&videoState.on&&layer) tune(); }
 export function toggleVideoSound(){
   videoState.muted=!videoState.muted;
   if(videoState.muted) ytCommand('mute');
@@ -515,8 +541,9 @@ export function toggleVideoSound(){
 }
 export function setVideoOn(on){
   videoState.on=on;
-  if(!on) ytCommand('pauseVideo'); else ytCommand('playVideo');
-  lastSig=''; notify();
+  if(on){ ensurePlayer(); tune(); }
+  else teardownPlayer();
+  lastSig=''; notify(); drawTV(0);
 }
 export function resizeVideo(){ lastSig=''; }
 export function openVideoExternal(){

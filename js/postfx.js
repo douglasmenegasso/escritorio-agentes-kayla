@@ -6,13 +6,14 @@ import { toast } from './utils.js';
 export const QUALITY={
   alta: {pr:Math.min(devicePixelRatio,1.25), shadow:1024, shadows:true,  texMul:1,   shadowEvery:3},
   media:{pr:Math.min(devicePixelRatio,1),    shadow:768,  shadows:true,  texMul:1.5, shadowEvery:4},
-  baixa:{pr:.85,                             shadow:512,  shadows:false, texMul:2.2, shadowEvery:6}
+  baixa:{pr:.75,                             shadow:512,  shadows:false, texMul:2.2, shadowEvery:6}
 };
 
 export function renderFrame(){ renderer.render(scene,camera); }
 
 export function applyQuality(q,silent){
   state.quality=q; const p=QUALITY[q];
+  document.body.classList.toggle('leve',q==='baixa');   /* sem blur de vidro sobre o canvas */
   renderer.setPixelRatio(p.pr);
   renderer.setSize(innerWidth,innerHeight);
   if(sun.shadow.map){ sun.shadow.map.dispose(); sun.shadow.map=null; }
