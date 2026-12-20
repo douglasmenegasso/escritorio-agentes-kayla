@@ -3,10 +3,10 @@ import { renderer, camera, controls, state, stats, reduced,
          neonTargets, ledMats, keyGlowMats, screenMats } from './core.js';
 import { $, toast, hhmmss, ddmmyyyy, desde } from './utils.js';
 import { AGENTES, EQUIPES, STATION_COUNT, EXEC_SOURCE } from './config.js';
-import { robots, robotsGroup, markLabelsDirty } from './robos.js';
-import { frameScene, flyTo, setPanIntent, clearPanIntent } from './camera.js';
-import { applyQuality, setShadows, setGlow, renderFrame, QUALITY, refreshEmissive } from './postfx.js';
-import { setMode, setAutoMode, cycleMode } from './luz.js';
+import { robots, robotsGroup } from './robos.js';
+import { frameScene, flyTo } from './camera.js';
+import { applyQuality, setShadows, renderFrame } from './postfx.js';
+import { setMode } from './luz.js';
 import { holoMat } from './moveis.js';
 import { execOrder, execCounts, execStore, execsForAgent, execLabel, EXEC_STATUS, loadExecutions } from './telas.js';
 import { videoState, setVideoOn, shuffleVideo, toggleVideoSound, openVideoExternal } from './sala.js';
@@ -30,75 +30,48 @@ controls.addEventListener('change',()=>{ if(!state.zoomHeld) state.zoomSync(); }
 
 bindRange('rngOrbitSpeed','valOrbit',v=>v.toFixed(2),v=>state.orbitSpeed=v);
 bindRange('rngFly','valFly',v=>v.toFixed(2),v=>state.flySpeed=v);
-bindRange('rngNeon','valNeon',v=>Math.round(v*100)+'%',v=>{ state.neon=v; refreshEmissive(); });
+bindRange('rngNeon','valNeon',v=>Math.round(v*100)+'%',v=>{ state.neon=v;
+  neonTargets.forEach(n=>n.m.emissiveIntensity=n.base*v*(state.glow?1:.45));
+  ledMats.forEach(m=>m.emissiveIntensity=2.6*v*(state.glow?1:.45));
+  keyGlowMats.forEach(m=>m.emissiveIntensity=1.8*v*(state.glow?1:.45)); });
 bindRange('rngScreens','valScreens',v=>Math.round(v*100)+'%',v=>{
   state.screens=v; screenMats.forEach(m=>m.color.setScalar(v)); });
 bindRange('rngSpeed','valSpeed',v=>Math.round(v*100)+'%',v=>state.speed=v);
 if(reduced){ $('rngSpeed').value=.6; $('rngSpeed').dispatchEvent(new Event('input')); }
 
-/* ---------- D-pad: mesma direção das teclas e do arrastar ---------- */
-['up','down','left','right'].forEach(dir=>{
-  const b=$('pad-'+dir); if(!b) return;
-  const on=e=>{ e.preventDefault(); setPanIntent(dir,true); b.classList.add('on'); };
-  const off=()=>{ setPanIntent(dir,false); b.classList.remove('on'); };
-  b.addEventListener('pointerdown',on);
-  b.addEventListener('pointerup',off);
-  b.addEventListener('pointerleave',off);
-  b.addEventListener('pointercancel',off);
-  b.addEventListener('contextmenu',e=>e.preventDefault());
-});
-addEventListener('pointerup',()=>{ clearPanIntent();
-  ['up','down','left','right'].forEach(d=>{ const b=$('pad-'+d); if(b) b.classList.remove('on'); }); });
-
-$('segAuto').onclick=()=>{ setAutoMode(); toast('Ciclo automático pelo relógio 🕒'); };
-$('segDia').onclick=()=>{ setMode(false); toast('Dia forçado ☀ · clique Auto para voltar'); };
-$('segNoite').onclick=()=>{ setMode(true); toast('Noite forçada 🌙 · clique Auto para voltar'); };
-$('btnMode').onclick=()=>cycleMode();
-
-/* ---------- qualidade: lembra a escolha e sincroniza os toggles ---------- */
-function syncQualityUI(){
-  const p=QUALITY[state.quality];
-  $('selQuality').value=state.quality;
-  const sh=$('tglShadows'), gl=$('tglGlow');
-  sh.checked=p.shadows&&state.shadows; sh.disabled=!p.shadows;
-  gl.checked=state.glow; gl.disabled=p.glow<=0;
-  const note=$('qualityNote');
-  if(note) note.textContent=state.quality==='baixa'
-    ? 'Leve: sem sombras, sem brilho, resolução reduzida'
-    : state.quality==='media'?'Média: sombras simples e brilho reduzido':'Alta: tudo ligado';
-}
-state.qualitySync=syncQualityUI;
+$('segDia').onclick=()=>setMode(false);
+$('segNoite').onclick=()=>setMode(true);
+$('btnMode').onclick=()=>setMode(!state.night);
 $('selQuality').onchange=e=>{ state.userQuality=true; applyQuality(e.target.value); };
 $('tglShadows').onchange=e=>setShadows(e.target.checked);
-$('tglGlow').onchange=e=>setGlow(e.target.checked);
+$('tglGlow').onchange=e=>{ state.glow=e.target.checked;
+  neonTargets.forEach(n=>n.m.emissiveIntensity=n.base*state.neon*(state.glow?1:.45));
+  ledMats.forEach(m=>m.emissiveIntensity=2.6*state.neon*(state.glow?1:.45));
+  keyGlowMats.forEach(m=>m.emissiveIntensity=1.8*state.neon*(state.glow?1:.45)); };
 $('tglOrbit').onchange=e=>{ state.orbit=e.target.checked; };
-$('tglLabels').onchange=e=>{ state.labels=e.target.checked; markLabelsDirty(); };
-syncQualityUI();
+$('tglLabels').onchange=e=>{ state.labels=e.target.checked; };
 
-/* ---------- TV: interruptor sempre reflete o estado real ---------- */
+/* ---------- TV da DJC ---------- */
 function refreshVideoInfo(){
-  const tg=$('tglVideo'); if(tg) tg.checked=!!videoState.on;
   const el=$('videoInfo');
   if(el){
-    if(!videoState.on) el.textContent='TV desligada · ligue para sintonizar um dos seus 16 canais';
+    if(!videoState.ready) el.textContent='preparando a TV…';
     else{
-      const bits=[videoState.status||'—'];
-      if(videoState.handle) bits.push(videoState.handle);
+      const bits=[videoState.status];
+      if(videoState.title) bits.push(videoState.title);
       if(videoState.warn) bits.push('⚠ '+videoState.warn);
       bits.push(videoState.muted?'mudo':'com som');
-      el.textContent=bits.filter(Boolean).join(' · ');
+      el.textContent=bits.join(' · ');
     }
   }
-  const b=$('btnSound');
-  if(b){ b.textContent=videoState.muted?'🔇 Som':'🔊 Som'; b.disabled=!videoState.on; }
+  const b=$('btnSound'); if(b) b.textContent=videoState.muted?'🔇 Som':'🔊 Som';
   const t=$('btnVideo');
-  if(t){ t.disabled=videoState.busy; t.textContent=videoState.busy?'⏳ Sintonizando…':(videoState.on?'🔀 Trocar vídeo':'📺 Ligar e sortear'); }
+  if(t){ t.disabled=videoState.busy; t.textContent=videoState.busy?'⏳ Sintonizando…':'🔀 Trocar vídeo'; }
 }
 videoState.onUpdate=refreshVideoInfo;
-$('tglVideo').checked=false;
 $('tglVideo').onchange=e=>{ setVideoOn(e.target.checked);
   toast(e.target.checked?'TV da DJC ligada 📺':'TV da DJC desligada'); };
-$('btnVideo').onclick=()=>{ shuffleVideo(); toast(videoState.on?'Trocando para outro canal da sua lista 🔀':'Ligando a TV da DJC 📺'); };
+$('btnVideo').onclick=()=>{ shuffleVideo(); toast('Trocando para outro canal da sua lista 🔀'); };
 $('btnSound').onclick=()=>{ const muted=toggleVideoSound();
   toast(muted?'Som do vídeo desligado 🔇':'Som do vídeo ligado 🔊'); };
 $('btnVideoOpen').onclick=()=>openVideoExternal();
@@ -127,14 +100,8 @@ export function deselect(){
   $('card').classList.remove('show');
   $('cardProg').style.display='none'; $('cardProgFill').style.width='0';
   $('legend').style.display='';
-  markLabelsDirty();
 }
-/* Enquadrar / R: zera zoom E pan (frameScene limpa o resíduo do damping) */
-function resetCamera(){
-  deselect(); clearPanIntent();
-  frameScene(true);
-  flyTo(controls.target.clone(),1,600);
-}
+function resetCamera(){ deselect(); frameScene(true); flyTo(controls.target.clone(),1,700); }
 $('btnReset').onclick=resetCamera;
 $('btnOverview').onclick=resetCamera;
 $('btnCardClose').onclick=deselect;
@@ -154,7 +121,7 @@ $('btnExport').onclick=()=>{
 };
 function faceView(){
   const r=state.selected; if(!r) return;
-  state.faceView=r; markLabelsDirty();
+  state.faceView=r;
   const p=new THREE.Vector3(); r.head.getWorldPosition(p); p.y+=.05;
   flyTo(p,6.5,850); toast('O agente virou para você — olhos piscando 👀');
 }
@@ -163,7 +130,7 @@ $('btnFace').onclick=faceView;
 addEventListener('keydown',e=>{
   if(/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
   const k=e.key.toLowerCase();
-  if(k==='n') cycleMode();
+  if(k==='n') setMode(!state.night);
   if(k==='r') resetCamera();
   if(k==='e') $('btnExport').click();
   if(k==='f') faceView();
@@ -174,7 +141,10 @@ addEventListener('keydown',e=>{
   if(k==='o'){ $('tglOrbit').checked=!$('tglOrbit').checked; $('tglOrbit').dispatchEvent(new Event('change')); }
 });
 
-/* ---------- roster ---------- */
+/* =====================================================================
+   ROSTER — o ponto de estado de cada agente vem das execuções reais.
+   Sem execução registrada => ponto neutro, sem estado inventado.
+===================================================================== */
 const rosterEl=$('roster');
 const rosterDots=new Map();
 AGENTES.forEach(a=>{
@@ -194,7 +164,11 @@ Object.entries(EQUIPES).forEach(([k,e])=>{
   s.innerHTML=`<span class="dot" style="color:${e.cor};background:${e.cor}"></span>${e.nome} · ${n}`;
   $('legend').appendChild(s);
 });
-function agentState(name){ const list=execsForAgent(name); return list.length?list[0]:null; }
+function agentState(name){
+  const list=execsForAgent(name);
+  if(!list.length) return null;
+  return list[0];
+}
 function paintRoster(){
   rosterDots.forEach((dot,id)=>{
     const a=AGENTES.find(x=>x.id===id);
@@ -205,9 +179,10 @@ function paintRoster(){
     if(dot.title!==title) dot.title=title;
   });
 }
+
 export function selectRobot(aid,fly){
   const r=robots.find(r=>r.a.id===aid); if(!r) return;
-  state.selected=r; state.faceView=null; markLabelsDirty();
+  state.selected=r; state.faceView=null;
   robots.forEach(o=>o.ring.visible=(o===r));
   document.querySelectorAll('.roster-item').forEach(li=>li.classList.toggle('active',li.dataset.aid===aid));
   const a=r.a,eq=EQUIPES[a.equipe];
@@ -217,9 +192,11 @@ export function selectRobot(aid,fly){
   paintCardTask(a);
   if(fly){ const p=new THREE.Vector3(); r.root.getWorldPosition(p); p.y+=1.0; flyTo(p,3.2,750); }
 }
+/* cartão: só mostra tarefa/estado/percentual/horário que existirem de verdade */
 function paintCardTask(a){
   const e=agentState(a&&a.nome);
-  const dot=$('cardStatusDot'), txt=$('cardStatusText'), prog=$('cardProg');
+  const dot=$('cardStatusDot'), txt=$('cardStatusText');
+  const prog=$('cardProg');
   if(!e){
     dot.style.color='#4b5568'; dot.style.background='#4b5568';
     txt.textContent='sem execução registrada'; txt.style.color='#a3aec3';
@@ -237,15 +214,22 @@ function paintCardTask(a){
     prog.style.display='';
     $('cardProgVal').textContent=e.progresso+'%';
     $('cardProgFill').style.width=e.progresso+'%';
-  } else { prog.style.display='none'; $('cardProgFill').style.width='0'; }
+  } else {
+    prog.style.display='none'; $('cardProgFill').style.width='0';
+  }
 }
 
-/* ---------- execuções: patch pontual ---------- */
+/* =====================================================================
+   LISTA DE EXECUÇÕES — 100% derivada de execucoes.json.
+   Nós criados uma vez por item; a cada tick só o que mudou é escrito.
+   Sem tarefa real => estado vazio honesto e contadores zerados.
+===================================================================== */
 const execList=$('execList');
 const execEmpty=$('execEmpty');
 const execNodes=new Map();
 const lastCounts={andamento:-1,fila:-1,concluida:-1};
-let lastStamp='', lastEmpty='', lastVer=-1, lastSec=-1;
+let lastStamp='', lastEmpty='';
+
 function createExecNode(e){
   const li=document.createElement('li');
   li.className='exe enter '+e.estado;
@@ -276,9 +260,10 @@ function patchExecNode(n,e){
   if(n.label!==label){ n.st.textContent=label; n.label=label; }
   const agente=e.agente||'sem agente informado';
   if(n.agente!==agente){ n.ag.textContent=agente; n.agente=agente; }
-  const cor=e.agente?EXEC_STATUS[e.estado].cor:'#8b96ad';
+  const cor=e.agente?(EXEC_STATUS[e.estado].cor):'#8b96ad';
   if(n.ag.dataset.cor!==cor){ n.ag.style.color=cor; n.ag.dataset.cor=cor; }
   if(n.tarefa!==e.tarefa){ n.tt.textContent=e.tarefa; n.tarefa=e.tarefa; }
+
   const hasBar=e.progresso!==null;
   if(n.hasBar!==hasBar){
     if(hasBar){ if(!n.bar.parentNode) n.li.insertBefore(n.bar,n.l2); }
@@ -286,6 +271,7 @@ function patchExecNode(n,e){
     n.hasBar=hasBar;
   }
   if(hasBar&&n.pctVal!==e.progresso){ n.fill.style.width=e.progresso+'%'; n.pctVal=e.progresso; }
+
   const timeTxt=e.inicio!==null?`início ${hhmmss(new Date(e.inicio))} · ${desde(e.inicio)}`:'';
   if(n.timeTxt!==timeTxt){ n.time.textContent=timeTxt; n.timeTxt=timeTxt; }
   const pctTxt=hasBar?e.progresso+'%':'';
@@ -306,41 +292,46 @@ function paintEmpty(){
   if(html!==lastEmpty){ execEmpty.innerHTML=html; lastEmpty=html; }
 }
 export function renderExecs(){
-  const sec=Math.floor(Date.now()/1000);
-  const ver=execStore.loadedAt||0;
-  if(ver===lastVer&&sec===lastSec) return;
-  lastVer=ver; lastSec=sec;
   const c=execCounts();
   if(c.andamento!==lastCounts.andamento){ $('stExec').textContent=c.andamento; lastCounts.andamento=c.andamento; }
   if(c.fila!==lastCounts.fila){ $('stFila').textContent=c.fila; lastCounts.fila=c.fila; }
   if(c.concluida!==lastCounts.concluida){ $('stOk').textContent=c.concluida; lastCounts.concluida=c.concluida; }
+
   const items=execOrder();
   const has=items.length>0;
   execEmpty.style.display=has?'none':'';
   execList.style.display=has?'':'none';
   if(!has) paintEmpty();
+
   const alive=new Set();
-  for(let i=0;i<items.length;i++){
-    const e=items[i]; alive.add(e.key);
+  items.forEach(e=>{
+    alive.add(e.key);
     let n=execNodes.get(e.key);
-    if(!n){ n=createExecNode(e); execNodes.set(e.key,n); execList.appendChild(n.li); }
+    if(!n){
+      n=createExecNode(e);
+      execNodes.set(e.key,n);
+      execList.appendChild(n.li);
+    }
     patchExecNode(n,e);
-  }
+  });
   execNodes.forEach((n,key)=>{ if(!alive.has(key)){ n.li.remove(); execNodes.delete(key); } });
-  for(let i=0;i<items.length;i++){
-    const n=execNodes.get(items[i].key);
+  /* mantém a ordem visual sem recriar nós */
+  items.forEach((e,i)=>{
+    const n=execNodes.get(e.key);
     if(n&&execList.children[i]!==n.li) execList.insertBefore(n.li,execList.children[i]||null);
-  }
+  });
+
   const stamp=execStore.loadedAt?hhmmss(new Date(execStore.loadedAt)):'--:--:--';
   if(stamp!==lastStamp){ $('execStamp').textContent=stamp; lastStamp=stamp; }
   const src=`fonte ${EXEC_SOURCE} · ${c.total} ${c.total===1?'item real':'itens reais'}`;
   const srcEl=$('execSource');
   if(srcEl&&srcEl.textContent!==src) srcEl.textContent=src;
+
   paintRoster();
   if(state.selected) paintCardTask(state.selected.a);
 }
 $('btnExecRefresh').onclick=()=>{
-  loadExecutions().then(()=>{ lastVer=-1; renderExecs(); markLabelsDirty();
+  loadExecutions().then(()=>{ renderExecs();
     toast(execStore.status==='error'?'Não foi possível ler execucoes.json':'Execuções reais atualizadas 🔄'); });
 };
 renderExecs();
@@ -348,7 +339,7 @@ refreshVideoInfo();
 
 /* ---------- clique / hover ---------- */
 const raycaster=new THREE.Raycaster(), ndc=new THREE.Vector2();
-let downInfo=null, hoverThrottle=0, lastHover=null;
+let downInfo=null, hoverThrottle=0;
 function pick(cx,cy){
   ndc.set(cx/innerWidth*2-1,-(cy/innerHeight)*2+1);
   raycaster.setFromCamera(ndc,camera);
@@ -365,10 +356,9 @@ renderer.domElement.addEventListener('pointerup',e=>{
 });
 renderer.domElement.addEventListener('pointermove',e=>{
   if(e.pointerType==='touch') return;
-  const now=performance.now(); if(now-hoverThrottle<160) return; hoverThrottle=now;
+  const now=performance.now(); if(now-hoverThrottle<110) return; hoverThrottle=now;
   const aid=pick(e.clientX,e.clientY);
-  const h=aid?robots.find(r=>r.a.id===aid):null;
-  if(h!==lastHover){ lastHover=h; state.hovered=h; markLabelsDirty(); }
+  state.hovered=aid?robots.find(r=>r.a.id===aid):null;
   renderer.domElement.style.cursor=aid?'pointer':'grab';
 });
 

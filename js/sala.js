@@ -6,7 +6,7 @@ import {
 import { M, floorTex } from './materiais.js';
 import { makeCanvas, rr, fitText, clamp, smoothPath, rand, redrawFns, TAU, hhmmss, ddmmyyyy } from './utils.js';
 import { PAINEL_KAYLA, AGENTES, STATION_COUNT, TECH_CHANNELS, TECH_NEWS } from './config.js';
-import { TEX, execOrder, execCounts, execStore, execColor, execLabel, EXEC_STATUS, execVersion } from './telas.js';
+import { TEX, execOrder, execCounts, execStore, execColor, execLabel, EXEC_STATUS } from './telas.js';
 
 export const room=new THREE.Group(); scene.add(room);
 export const ROOM_W=22, ROOM_D=16, WALL_H=6;
@@ -62,21 +62,14 @@ for(let i=0;i<6;i++){
   s.position.set(9.4+i*.18,2.7,-ROOM_D/2+.05); room.add(s);
 }
 
-/* ===================== TELÃO (três blocos, sem vídeo) ===================== */
+/* =====================================================================
+   TELÃO 12 × 4,2 m — CENTRAL DE OPERAÇÕES (sem vídeo)
+===================================================================== */
 const [panelC,panelX]=makeCanvas(1280,448); const panelTex=canvasTex(panelC);
 const TW=12, TH=4.2, TX=-3.4, TY=3.25;
 const WALL_Z=-ROOM_D/2+.185;
-let panelSig='';
-const _pv=new THREE.Vector3();
-export function panelVisible(){
-  if(camera.position.z<=-7.8) return false;
-  _pv.set(TX,TY,WALL_Z).project(camera);
-  return _pv.z<=1&&Math.abs(_pv.x)<2.2&&Math.abs(_pv.y)<2.2;
-}
+
 export function drawPanel(t=0){
-  const sig=execVersion+'|'+Math.floor(Date.now()/500);
-  if(sig===panelSig) return;
-  panelSig=sig;
   const x=panelX,W=1280,H=448;
   const g=x.createLinearGradient(0,0,0,H); g.addColorStop(0,'#0a1120'); g.addColorStop(1,'#101e33');
   x.fillStyle=g; x.fillRect(0,0,W,H);
@@ -96,6 +89,7 @@ export function drawPanel(t=0){
   x.textAlign='left';
   x.strokeStyle='rgba(255,255,255,.1)'; x.lineWidth=2; x.beginPath(); x.moveTo(24,94); x.lineTo(W-24,94); x.stroke();
 
+  /* ---- bloco A: leitura DATADA do Kayla ---- */
   const AX=26, AW=372;
   x.fillStyle='rgba(245,185,66,.09)'; rr(x,AX,106,AW,318,12); x.fill();
   x.strokeStyle='rgba(245,185,66,.4)'; x.lineWidth=2; rr(x,AX,106,AW,318,12); x.stroke();
@@ -116,6 +110,7 @@ export function drawPanel(t=0){
       x.fillStyle=c; rr(x,AX+16,y+8,Math.max(5,(AW-32)*clamp(s.atual/s.meta,0,1)),5,3); x.fill(); }
   });
 
+  /* ---- bloco B: gráfico da leitura ---- */
   const BX=418, BW=390, PY=150, PH=232;
   x.fillStyle='#93a0b8'; x.font='600 18px "Space Grotesk", Arial'; x.fillText('RECEITA NO PERÍODO',BX,132);
   x.fillStyle='#34d399'; rr(x,BX+228,120,16,9,3); x.fill();
@@ -159,6 +154,7 @@ export function drawPanel(t=0){
   x.textAlign='center'; x.fillText(xl[1],PX+PW/2,PY+PH+26);
   x.textAlign='right'; x.fillText(xl[2],PX+PW,PY+PH+26); x.textAlign='left';
 
+  /* ---- bloco C: execuções REAIS ---- */
   const CX=830, CW=W-CX-26;
   x.fillStyle='rgba(79,216,255,.07)'; rr(x,CX,106,CW,318,12); x.fill();
   x.strokeStyle='rgba(79,216,255,.35)'; x.lineWidth=2; rr(x,CX,106,CW,318,12); x.stroke();
@@ -175,8 +171,8 @@ export function drawPanel(t=0){
     x.fillText(execStore.status==='error'?'falha ao ler execucoes.json':'execucoes.json sem itens',CX+CW/2,268);
     x.textAlign='left';
   } else {
-    for(let i=0;i<Math.min(5,list.length);i++){
-      const e=list[i], y=148+i*54, st=EXEC_STATUS[e.estado], cor=execColor(e);
+    list.slice(0,5).forEach((e,i)=>{
+      const y=148+i*54, st=EXEC_STATUS[e.estado], cor=execColor(e);
       x.fillStyle='rgba(255,255,255,.045)'; rr(x,CX+14,y,CW-28,46,8); x.fill();
       x.fillStyle=cor; rr(x,CX+14,y,4,46,2); x.fill();
       x.fillStyle=cor; x.font='700 16px "Space Grotesk", Arial';
@@ -189,8 +185,9 @@ export function drawPanel(t=0){
         x.fillStyle='rgba(255,255,255,.1)'; rr(x,CX+CW-140,y+28,110,6,3); x.fill();
         x.fillStyle=st.cor; rr(x,CX+CW-140,y+28,Math.max(4,110*e.progresso/100),6,3); x.fill();
       }
-    }
+    });
   }
+
   x.fillStyle='#6e7a92'; x.font='500 15px "Space Grotesk", Arial';
   x.fillText(`${AGENTES.length} agentes 24/7 · ${STATION_COUNT} estações · ${PAINEL_KAYLA.rodape}`,26,H-16);
   x.textAlign='right';
@@ -209,7 +206,7 @@ export function drawPanel(t=0){
   [[-TW/2-.1],[TW/2+.1]].forEach(([dx])=>{
     const m=new THREE.Mesh(BOX(.04,TH+.34,.04),neonMat); m.position.set(TX+dx,TY,-ROOM_D/2+.16); room.add(m); });
 }
-drawPanel(); redrawFns.push(()=>{ panelSig=''; drawPanel(0); });
+drawPanel(); redrawFns.push(()=>drawPanel(0));
 
 /* ===================== PAINEL DIGITAL DE EXECUÇÕES ===================== */
 {
@@ -291,14 +288,12 @@ artFrame(.85,1.1,5.3,3.4,(x,w,h)=>{ x.fillStyle='#141a26'; x.fillRect(0,0,w,h);
   x.fillStyle='#9aa5ba'; x.font='600 26px "Space Grotesk", Arial'; x.fillText('KAYLA',w/2,h*.78);
   x.strokeStyle='rgba(245,185,66,.5)'; x.lineWidth=4; x.strokeRect(14,14,w-28,h-28); });
 
-/* ===================== TV DA DJC ===================== */
+/* =====================================================================
+   TV DA DJC — 5,00 × 2,8125 m, entre o relógio e os quadros.
+   A vinheta aparece só enquanto carrega / sem sinal.
+===================================================================== */
 const TV={ w:5.0, h:2.8125, x:-ROOM_W/2+.1, y:3.55, z:0.35 };
 const [tvC,tvX]=makeCanvas(640,360); const tvTex=canvasTex(tvC);
-export function tvVisible(){
-  if(camera.position.x<=TV.x) return false;
-  _pv.set(TV.x,TV.y,TV.z).project(camera);
-  return _pv.z<=1&&Math.abs(_pv.x)<2.2&&Math.abs(_pv.y)<2.2;
-}
 export function drawTV(t){
   const x=tvX,W=640,H=360;
   if(videoState.live){
@@ -319,20 +314,18 @@ export function drawTV(t){
   x.fillStyle='#ffffff'; x.font='800 54px Unbounded, Arial'; x.fillText('DJC',34,92);
   x.fillStyle='#f5b942'; x.font='600 25px "Space Grotesk", Arial'; x.fillText('NOTÍCIAS · CANAL TECH',36,124);
   const pul=.5+.5*Math.sin(t*4);
-  const on=videoState.on;
-  x.fillStyle=on?`rgba(239,68,68,${.5+.5*pul})`:'rgba(120,130,148,.55)';
-  rr(x,W-168,30,138,40,9); x.fill();
+  x.fillStyle=`rgba(239,68,68,${.5+.5*pul})`; rr(x,W-168,30,138,40,9); x.fill();
   x.fillStyle='#fff'; x.font='700 21px "Space Grotesk", Arial';
-  x.fillText(on?(videoState.url?'● CARREGANDO':'● SEM SINAL'):'● DESLIGADA',W-158,57);
+  x.fillText(videoState.url?'● CARREGANDO':'● SEM SINAL',W-158,57);
   x.textAlign='right'; x.fillStyle='rgba(255,255,255,.9)'; x.font='700 30px "Space Grotesk", Arial';
   x.fillText(hhmmss(),W-30,116);
   x.fillStyle='rgba(255,255,255,.6)'; x.font='500 17px "Space Grotesk", Arial';
   x.fillText(ddmmyyyy(),W-30,142); x.textAlign='left';
   x.fillStyle='#e9eff9'; x.font='600 25px "Space Grotesk", Arial';
-  const head=on?(videoState.status||TECH_NEWS[Math.floor(t/6)%TECH_NEWS.length]):'TV desligada · ligue no painel';
+  const head=videoState.status||TECH_NEWS[Math.floor(t/6)%TECH_NEWS.length];
   fitText(x,head,W-70); x.fillText(head,34,236);
   x.fillStyle='#9fb4d8'; x.font='500 18px "Space Grotesk", Arial';
-  const sub=on&&videoState.handle?`${videoState.channelName} · ${videoState.handle}`:'16 canais inscritos · você escolhe quando ligar';
+  const sub=videoState.handle?`${videoState.channelName} · ${videoState.handle}`:'sintonizando um dos seus 16 canais…';
   fitText(x,sub,W-70); x.fillText(sub,34,266);
   const scan=(t*90)%H;
   x.fillStyle='rgba(79,216,255,.09)'; x.fillRect(0,scan,W,4);
@@ -370,35 +363,39 @@ export function drawTV(t){
 }
 
 /* =====================================================================
-   VÍDEO — desligado por padrão.
-   O player é 640×360 (não 1280×720): 4× menos pixels para decodificar
-   e compor. A matriz só é reescrita a 20 Hz, não a cada frame.
-   Ao desligar: stopVideo → about:blank → remoção ADIADA até o blank
-   carregar, para o documento antigo (com o player) ser mesmo destruído.
+   VÍDEO NA TV DA DJC — playlist de uploads do canal, direto no embed.
+   ---------------------------------------------------------------------
+   • Sorteia um dos 16 canais de TECH_CHANNELS (js/config.js).
+   • Toca  https://www.youtube.com/embed/videoseries?list=UU<id sem UC>
+     com autoplay mudo. O próprio player do YouTube entrega os vídeos
+     mais recentes do canal — não lemos RSS, não usamos proxy.
+   • 🔀 Trocar vídeo sorteia outro canal da lista (nunca repete o atual).
+   • Watchdog só reage a ERRO do player: aí passa ao próximo canal.
+   • PROJEÇÃO: afim 2D sobre a TV (câmera ortográfica) — SEM CSS3D.
 ===================================================================== */
 export const videoState={
-  on:false, ready:false, muted:true, busy:false, live:false, confirmed:false,
+  on:true, ready:false, muted:true, busy:false, live:false, confirmed:false,
   channelName:'', handle:'', videoId:'', title:'', published:'',
-  url:'', status:'TV desligada', warn:'', onUpdate:null
+  url:'', status:'sintonizando…', warn:'', onUpdate:null
 };
-const FRAME_W=640, FRAME_H=360;
+const FRAME_W=1280, FRAME_H=720;
 let layer=null, frameEl=null, iframe=null;
-let lastSig='', lastHandle='', token=0, lastPlace=0;
+let lastSig='', lastHandle='', token=0;
 let revealT=0, hardT=0, loadT=0;
 let queue=[], qi=0, errStreak=0, currentCh=null;
 const _tl=new THREE.Vector3(), _tr=new THREE.Vector3(), _bl=new THREE.Vector3(), _cam=new THREE.Vector3();
 
 function notify(){ if(typeof videoState.onUpdate==='function') videoState.onUpdate(); }
+
+/* UC… → UU…  = playlist de uploads do próprio canal */
 function uploadsList(ch){ return 'UU'+ch.channelId.slice(2); }
 function uploadsEmbed(ch){
   const q=['autoplay=1','mute=1','controls=1','rel=0','modestbranding=1',
            'playsinline=1','enablejsapi=1','loop=1'];
   if(location.protocol==='http:'||location.protocol==='https:')
     q.push('origin='+encodeURIComponent(location.origin));
-  return 'https://www.youtube.com/embed/'+videoIdPlaceholder(ch)+'?'+q.join('&');
+  return 'https://www.youtube.com/embed/videoseries?list='+uploadsList(ch)+'&'+q.join('&');
 }
-/* playlist de uploads direto no embed (sem RSS, sem proxy) */
-function videoIdPlaceholder(ch){ return 'videoseries?list='+uploadsList(ch); }
 function channelOrder(){
   const arr=TECH_CHANNELS.slice();
   for(let i=arr.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); const t=arr[i]; arr[i]=arr[j]; arr[j]=t; }
@@ -417,22 +414,24 @@ function armReveal(){
   clearTimeout(revealT); clearTimeout(hardT); clearTimeout(loadT);
   videoState.live=false;
   if(frameEl) frameEl.classList.remove('live');
-  revealT=setTimeout(markLive,4000);
+  revealT=setTimeout(markLive,4000);   /* a vinheta nunca fica presa */
   hardT=setTimeout(markLive,10000);
 }
-function cmd(f,func,args){
-  if(!f||!f.contentWindow) return;
-  try{ f.contentWindow.postMessage(JSON.stringify({event:'command',func,args:args||[]}),'*'); }catch(_){}
+function ytCommand(func,args){
+  if(!iframe||!iframe.contentWindow) return;
+  try{ iframe.contentWindow.postMessage(JSON.stringify({event:'command',func,args:args||[]}),'*'); }catch(_){}
 }
-function ytCommand(func,args){ cmd(iframe,func,args); }
-function onPlayerMessage(ev){
+/* watchdog: só age quando o PLAYER reporta erro */
+addEventListener('message',ev=>{
   if(!iframe||ev.source!==iframe.contentWindow) return;
   let d=ev.data;
   if(typeof d==='string'){ try{ d=JSON.parse(d); }catch(_){ return; } }
   if(!d||typeof d!=='object') return;
   const info=d.info;
-  const st=info&&typeof info.playerState==='number'?info.playerState:null;
-  if(st===1||d.event==='onReady'){ videoState.confirmed=true; errStreak=0; markLive(); return; }
+  const state_=info&&typeof info.playerState==='number'?info.playerState:null;
+  if(state_===1||d.event==='onReady'){
+    videoState.confirmed=true; errStreak=0; markLive(); return;
+  }
   const errCode=(d.event==='onError')?(typeof info==='number'?info:1)
     :(info&&typeof info.errorCode==='number'?info.errorCode:null);
   if(errCode!==null){
@@ -448,10 +447,12 @@ function onPlayerMessage(ev){
     if(qi>=queue.length){ queue=channelOrder(); qi=0; }
     playCurrent(token);
   }
-}
+});
+
 function playCurrent(my){
-  if(my!==token||!iframe) return;
-  const ch=queue[qi]; if(!ch) return;
+  if(my!==token) return;
+  const ch=queue[qi];
+  if(!ch) return;
   currentCh=ch;
   videoState.confirmed=false;
   videoState.channelName=ch.nome; videoState.handle=ch.handle;
@@ -475,7 +476,8 @@ function tune(){
   notify(); drawTV(0);
   playCurrent(my);
 }
-function ensurePlayer(){
+
+export function initVideo(){
   if(layer) return;
   layer=document.createElement('div');
   layer.id='videoLayer';
@@ -483,7 +485,8 @@ function ensurePlayer(){
   frameEl=document.createElement('div');
   frameEl.className='yt-frame';
   iframe=document.createElement('iframe');
-  iframe.setAttribute('allow','autoplay; encrypted-media; picture-in-picture');
+  iframe.setAttribute('allow','autoplay; encrypted-media; picture-in-picture; fullscreen');
+  iframe.setAttribute('allowfullscreen','');
   iframe.setAttribute('frameborder','0');
   iframe.setAttribute('referrerpolicy','strict-origin-when-cross-origin');
   iframe.setAttribute('title','Canal de tecnologia ao vivo na TV da DJC');
@@ -498,44 +501,11 @@ function ensurePlayer(){
   frameEl.appendChild(iframe);
   layer.appendChild(frameEl);
   document.body.appendChild(layer);
-  addEventListener('message',onPlayerMessage);
-}
-/* teardown completo: para a mídia, navega para blank e só então remove */
-function destroyPlayer(){
-  clearTimers();
-  removeEventListener('message',onPlayerMessage);
-  const f=iframe, fe=frameEl, ly=layer;
-  iframe=null; frameEl=null; layer=null;
-  token++;
-  if(fe) fe.classList.remove('live');
-  if(ly) ly.style.display='none';
-  if(f){
-    cmd(f,'stopVideo'); cmd(f,'mute');
-    try{ f.removeAttribute('allow'); }catch(_){}
-    let killed=false;
-    const kill=()=>{ if(killed) return; killed=true; try{ f.remove(); }catch(_){} };
-    f.addEventListener('load',kill,{once:true});
-    try{ f.src='about:blank'; }catch(_){ kill(); }
-    setTimeout(kill,150);
-  }
-  if(fe||ly){
-    setTimeout(()=>{ try{ if(fe) fe.remove(); }catch(_){} try{ if(ly) ly.remove(); }catch(_){} },200);
-  }
-  videoState.url=''; videoState.videoId=''; videoState.live=false;
-  videoState.confirmed=false; videoState.busy=false;
-  lastSig=''; lastPlace=0;
-}
-export function initVideo(){
   videoState.ready=true;
-  videoState.on=false;
-  videoState.status='TV desligada';
   notify();
-}
-export function shuffleVideo(){
-  if(!videoState.ready) return;
-  if(!videoState.on){ setVideoOn(true); return; }
   tune();
 }
+export function shuffleVideo(){ if(videoState.ready) tune(); }
 export function toggleVideoSound(){
   videoState.muted=!videoState.muted;
   if(videoState.muted) ytCommand('mute');
@@ -544,32 +514,25 @@ export function toggleVideoSound(){
   return videoState.muted;
 }
 export function setVideoOn(on){
-  videoState.on=!!on;
-  if(on){
-    ensurePlayer();
-    if(layer) layer.style.display='';
-    tune();
-  } else {
-    destroyPlayer();
-    videoState.status='TV desligada';
-    drawTV(0);
-  }
+  videoState.on=on;
+  if(!on) ytCommand('pauseVideo'); else ytCommand('playVideo');
   lastSig=''; notify();
 }
-export function resizeVideo(){ lastSig=''; lastPlace=0; }
+export function resizeVideo(){ lastSig=''; }
 export function openVideoExternal(){
   const u=currentCh
     ? 'https://www.youtube.com/playlist?list='+uploadsList(currentCh)
     : 'https://www.youtube.com/';
   window.open(u,'_blank','noopener');
 }
+/* projeção afim exata: com câmera ortográfica o retângulo da TV vira um
+   paralelogramo na tela, então uma matriz 2D casa os quatro cantos. */
 export function updateVideo(){
-  if(!layer||!videoState.on||!videoState.url||document.hidden){ if(layer) layer.style.display='none'; return; }
+  if(!layer) return;
+  const show=videoState.on&&!!videoState.url&&!document.hidden;
+  if(!show){ layer.style.display='none'; return; }
   camera.getWorldPosition(_cam);
   if(_cam.x-TV.x<=1.2){ layer.style.display='none'; return; }
-  const now=performance.now();
-  if(now-lastPlace<50) return;      /* 20 Hz: acompanha a TV sem recompor 60×/s */
-  lastPlace=now;
   const hw=TV.w/2, hh=TV.h/2, W=innerWidth, H=innerHeight;
   _tl.set(TV.x,TV.y+hh,TV.z+hw).project(camera);
   _tr.set(TV.x,TV.y+hh,TV.z-hw).project(camera);
@@ -583,13 +546,15 @@ export function updateVideo(){
   const wpx=Math.hypot(ux,uy);
   const minX=Math.min(p0x,p1x,p2x,p2x+vx), maxX=Math.max(p0x,p1x,p2x,p2x+vx);
   const minY=Math.min(p0y,p1y,p2y,p2y+vy), maxY=Math.max(p0y,p1y,p2y,p2y+vy);
-  if(!(Math.abs(det)>1e-7&&wpx>60&&maxX>0&&minX<W&&maxY>0&&minY<H)){ layer.style.display='none'; return; }
+  if(!(Math.abs(det)>1e-7&&wpx>70&&maxX>0&&minX<W&&maxY>0&&minY<H)){
+    layer.style.display='none'; return;
+  }
   layer.style.display='';
   const e=camera.matrixWorld.elements;
-  const sig=`${e[12].toFixed(2)},${e[13].toFixed(2)},${e[14].toFixed(2)},${camera.zoom.toFixed(3)},${W}x${H}`;
+  const sig=`${e[12].toFixed(3)},${e[13].toFixed(3)},${e[14].toFixed(3)},${camera.zoom.toFixed(4)},${W}x${H}`;
   if(sig===lastSig) return;
   lastSig=sig;
-  frameEl.style.transform=`matrix(${a.toFixed(5)},${b.toFixed(5)},${c.toFixed(5)},${d.toFixed(5)},${p0x.toFixed(1)},${p0y.toFixed(1)})`;
+  frameEl.style.transform=`matrix(${a.toFixed(6)},${b.toFixed(6)},${c.toFixed(6)},${d.toFixed(6)},${p0x.toFixed(2)},${p0y.toFixed(2)})`;
 }
 drawTV(0);
 
