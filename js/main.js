@@ -1,15 +1,14 @@
 import * as THREE from 'three';
-import { renderer, camera, controls, state, ledMats, keyGlowMats, screenMats, neonTargets, pendantMat } from './core.js';
+import { renderer, camera, controls, state, ledMats, keyGlowMats } from './core.js';
 import { $, clamp, hideLoader, fail, toast, redrawFns, freezeStatic, TAU } from './utils.js';
 import { EXEC_REFRESH_MS } from './config.js';
-import { room, drawPanel, panelVisible, drawTV, tvVisible, clockHands, floorMat, backdropMat,
-         initVideo, updateVideo, resizeVideo, videoState } from './sala.js';
-import { screenJobs, loadExecutions } from './telas.js';
-import { holoGroup, holoMat } from './moveis.js';
-import { robots, updateGroups, updateRobot, updateLabels, markLabelsDirty, bambino } from './robos.js';
+import { room, drawPanel, drawTV, clockHands,
+         initVideo, updateVideo, resizeVideo } from './sala.js';
+import { screenJobs, loadExecutions, execStore } from './telas.js';
+import { holoGroup } from './moveis.js';
+import { robots, updateGroups, updateRobot, layoutLabels, bambino } from './robos.js';
 import { renderFrame, QUALITY, applyQuality, initialQuality } from './postfx.js';
-import { applyMode, syncAutoMode } from './luz.js';
-import { mergeStatic } from './otimizar.js';
+import { applyMode, setMode } from './luz.js';
 import { frameScene, refit, orientFor, flyTo, updateCamera } from './camera.js';
 import { renderExecs } from './ui.js';
 
@@ -20,37 +19,22 @@ try{
   controls.update();
   applyQuality(state.quality,true);
   camera.zoom=1.04; camera.updateProjectionMatrix();
-  /* nasce no período certo do relógio local e segue acompanhando */
-  syncAutoMode(true);
-  applyMode();
-  setInterval(()=>syncAutoMode(false),30000);
+  setMode(true);
 
   freezeStatic(room);
-  /* ~700 malhas estáticas da sala viram algumas dezenas de draw calls */
-  const protect=new Set([...ledMats,...keyGlowMats,...screenMats,...neonTargets.map(n=>n.m),
-    pendantMat,holoMat,floorMat,backdropMat]);
-  const mrg=mergeStatic(room,{protect});
-  console.info('[JARVIS] sala: '+mrg.before+' malhas → '+mrg.made+' fundidas ('+mrg.merged+' absorvidas)');
-  initVideo();                 /* TV desligada: não cria iframe nem faz rede */
+  initVideo();
   resizeVideo();
-  markLabelsDirty();
 
   /* execuções reais: leitura inicial + releitura periódica do arquivo */
   loadExecutions().then(renderExecs);
   setInterval(()=>{ loadExecutions().then(renderExecs); },EXEC_REFRESH_MS);
-  addEventListener('visibilitychange',()=>{
-    if(document.hidden) return;
-    loadExecutions().then(renderExecs);
-    syncAutoMode(false);
-    markLabelsDirty();
-  });
+  addEventListener('visibilitychange',()=>{ if(!document.hidden) loadExecutions().then(renderExecs); });
 
   function onResize(){
     const a=innerWidth/innerHeight, key=orientFor(a).key;
     if(key!==state.orientKey) frameScene(!state.selected); else refit();
     renderer.setSize(innerWidth,innerHeight);
     resizeVideo();
-    markLabelsDirty();
   }
   addEventListener('resize',onResize);
 
@@ -64,9 +48,8 @@ try{
   },5000);
 
   const clock=new THREE.Clock();
-  let frames=0,fpsTime=0,firstFrame=false,ledHue=.52,ledAcc=0,lowFps=0,lastModeT=-1,lastGlow=null;
-  let panelAcc=0,tvAcc=0,execAcc=0,shadowTick=0,clockAcc=0;
-  const NLED=ledMats.length,NKEY=keyGlowMats.length,NROB=robots.length;
+  let frames=0,fpsTime=0,firstFrame=false,ledHue=.52,labelAcc=0,lowFps=0;
+  let panelAcc=0,tvAcc=0,execAcc=0,shadowTick=0;
   flyTo(controls.target.clone(),1,700);
   setTimeout(hideLoader,1500);
   setTimeout(()=>{ if(bambino) toast('👑 Bambino (J.A.R.V.I.S.) está na primeira estação, à esquerda'); },2600);
@@ -77,17 +60,13 @@ try{
 
     updateCamera(dt);
 
-    /* alcança o alvo do ciclo; ao chegar, PARA de reaplicar as luzes */
-    { const d=state.modeTarget-state.modeT;
-      state.modeT=Math.abs(d)<.0015?state.modeTarget:clamp(state.modeT+d*Math.min(1,dt*2.6),0,1); }
-    if(state.modeT!==lastModeT||state.glow!==lastGlow){ lastModeT=state.modeT; lastGlow=state.glow; applyMode(); }
+    const mt=state.night?1:0;
+    state.modeT=clamp(state.modeT+(mt-state.modeT)*Math.min(1,dt*2.6),0,1);
+    applyMode();
 
-    /* LEDs: matiz lentíssimo → 8 Hz é imperceptível */
-    ledHue=(ledHue+dt*.02)%1; ledAcc+=dt;
-    if(ledAcc>=.125){ ledAcc=0;
-      for(let i=0;i<NLED;i++) ledMats[i].emissive.setHSL((ledHue+i*.17)%1,.85,.6);
-      for(let i=0;i<NKEY;i++) keyGlowMats[i].emissive.setHSL((ledHue+.15+i*.11)%1,.85,.55);
-    }
+    ledHue=(ledHue+dt*.02)%1;
+    ledMats.forEach((m,i)=>m.emissive.setHSL((ledHue+i*.17)%1,.85,.6));
+    keyGlowMats.forEach((m,i)=>m.emissive.setHSL((ledHue+.15+i*.11)%1,.85,.55));
 
     holoGroup.rotation.y=t*.5;
     holoGroup.children[1].rotation.z=t*.7;
@@ -95,36 +74,27 @@ try{
     holoGroup.position.y=1.55+Math.sin(t*1.2)*.04;
 
     updateGroups(dt,t);
-    for(let i=0;i<NROB;i++) updateRobot(robots[i],dt,t);
-    updateLabels();                      /* DOM: posição acompanha a câmera a cada frame */
+    robots.forEach(r=>updateRobot(r,dt,t));
+    labelAcc+=dt; if(labelAcc>.1){ labelAcc=0; layoutLabels(); }
 
-    clockAcc+=dt;                        /* relógio de parede: 12 Hz parece contínuo */
-    if(clockAcc>=.083){ clockAcc=0;
-      const now=new Date();
-      const sec=now.getSeconds()+now.getMilliseconds()/1000, min=now.getMinutes()+sec/60, hr=(now.getHours()%12)+min/60;
-      clockHands.s.rotation.z=-sec/60*TAU;
-      clockHands.m.rotation.z=-min/60*TAU;
-      clockHands.h.rotation.z=-hr/12*TAU;
-    }
+    const now=new Date();
+    const sec=now.getSeconds()+now.getMilliseconds()/1000, min=now.getMinutes()+sec/60, hr=(now.getHours()%12)+min/60;
+    clockHands.s.rotation.z=-sec/60*TAU;
+    clockHands.m.rotation.z=-min/60*TAU;
+    clockHands.h.rotation.z=-hr/12*TAU;
 
     const mul=QUALITY[state.quality].texMul*(camera.zoom<.8?1.8:1);
     for(let i=0;i<screenJobs.length;i++){
       const j=screenJobs[i]; j.acc+=dt;
       if(j.acc>j.interval*mul){ j.fn(t); j.acc=0; }
     }
-    /* telão e TV: só redesenham quando estão visíveis na tela */
-    panelAcc+=dt; if(panelAcc>.4*mul){ panelAcc=0; if(panelVisible()) drawPanel(t); }
-    tvAcc+=dt;
-    if(tvAcc>(videoState.on?.5:1.2)*mul){ tvAcc=0; if(tvVisible()) drawTV(t); }
-    execAcc+=dt; if(execAcc>=1){ execAcc=0; renderExecs(); }
+    panelAcc+=dt; if(panelAcc>.4*mul){ drawPanel(t); panelAcc=0; }
+    tvAcc+=dt; if(tvAcc>.5*mul){ drawTV(t); tvAcc=0; }
+    execAcc+=dt; if(execAcc>.5){ renderExecs(); execAcc=0; }
 
-    /* sombras: com robôs em movimento na cadência da qualidade; parado, 2×/s */
     if(renderer.shadowMap.enabled){
       shadowTick++;
-      let moving=false;
-      for(let i=0;i<NROB;i++){ const r=robots[i]; if(r.mode!=='home'||(r.poseT>.02&&r.poseT<.98)){ moving=true; break; } }
-      const every=moving?QUALITY[state.quality].shadowEvery:30;
-      if(shadowTick%every===0) renderer.shadowMap.needsUpdate=true;
+      if(shadowTick%QUALITY[state.quality].shadowEvery===0) renderer.shadowMap.needsUpdate=true;
     }
 
     renderFrame();
@@ -150,5 +120,5 @@ try{
   }
   animate();
 
-  if(document.fonts&&document.fonts.ready) document.fonts.ready.then(()=>{ redrawFns.forEach(f=>f()); markLabelsDirty(); });
+  if(document.fonts&&document.fonts.ready) document.fonts.ready.then(()=>redrawFns.forEach(f=>f()));
 }catch(err){ fail(err); }

@@ -4,7 +4,6 @@ import { M } from './materiais.js';
 import { makeCanvas, rr, fitText, hexA, wrap2, rand, clamp, lerp, redrawFns } from './utils.js';
 import { AGENTES, EQUIPES } from './config.js';
 import { chairByAgent } from './estacoes.js';
-import { mergeRigidParts } from './otimizar.js';
 
 export const robotsGroup=new THREE.Group(); scene.add(robotsGroup);
 export const robots=[];
@@ -26,50 +25,49 @@ function facePanelGeo(w,h,sag){
 }
 const FACE_SCR=facePanelGeo(.175,.105,.038), FACE_BEZ=facePanelGeo(.192,.122,.048);
 
-/* =====================================================================
-   ETIQUETAS E BALÕES EM DOM (não em WebGL)
-   ---------------------------------------------------------------------
-   • Texto nítido SEMPRE: o navegador renderiza na resolução nativa da tela,
-     independente da escala do 3D (qualidade Leve usa 0,65–0,85×).
-   • Tamanho fixo em pixels de tela (12–13 px): legível com pouco zoom,
-     nunca cresce nem encolhe com o zoom.
-   • Zero textura, zero sprite, zero haste: só um elemento posicionado
-     por transform a cada frame (16 pills = custo desprezível).
-===================================================================== */
-const labelsEl=document.getElementById('labels');
-function makeTag(a){
-  const el=document.createElement('div'); el.className='tag';
-  el.style.setProperty('--team',EQUIPES[a.equipe].cor);
-  const n=document.createElement('b'); n.textContent=a.nome;
-  const c=document.createElement('span'); c.textContent=a.cargo;
-  el.append(n,c); labelsEl.appendChild(el);
-  return {el,wF:0,hF:0,wM:0,hM:0,vis:false,mini:false,sel:false,px:0,py:0,tx:NaN,ty:NaN};
+function labelSprite(a,mini){
+  const W=mini?320:448,H=mini?96:160;
+  const [c,x]=makeCanvas(W,H);
+  const draw=()=>{
+    x.clearRect(0,0,W,H);
+    x.shadowColor='rgba(0,0,0,.65)'; x.shadowBlur=14; x.shadowOffsetY=3;
+    rr(x,6,6,W-12,H-14,mini?22:26); x.fillStyle='rgba(6,9,15,.94)'; x.fill();
+    x.shadowBlur=0; x.shadowOffsetY=0;
+    x.strokeStyle=hexA(EQUIPES[a.equipe].cor,.75); x.lineWidth=3; rr(x,6,6,W-12,H-14,mini?22:26); x.stroke();
+    x.fillStyle=EQUIPES[a.equipe].cor; rr(x,10,12,9,H-26,5); x.fill();
+    x.textAlign='left';
+    x.fillStyle='#f6f9ff'; x.font=(mini?'700 44px':'700 46px')+' "Space Grotesk", Arial';
+    fitText(x,a.nome,W-56); x.fillText(a.nome,32,mini?60:66);
+    if(!mini){ x.fillStyle='#c2cddf'; x.font='500 28px "Space Grotesk", Arial';
+      fitText(x,a.cargo,W-56); x.fillText(a.cargo,32,112); }
+    tex.needsUpdate=true;
+  };
+  const tex=canvasTex(c); draw(); redrawFns.push(draw);
+  const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:tex,transparent:true,depthTest:false,depthWrite:false}));
+  sp.center.set(.5,0); sp.renderOrder=mini?60:61; sp.visible=false; sp.userData.aid=a.id;
+  sp.userData.px=mini?{w:98,h:98*H/W}:{w:142,h:142*H/W};
+  return sp;
 }
-function makeBubbleEl(a){
-  const el=document.createElement('div'); el.className='bub';
-  const col=EQUIPES[a.equipe].cor==='#f5b942'?'#9a6b12':EQUIPES[a.equipe].cor;
-  el.style.setProperty('--team',col);
-  const nm=document.createElement('small'); nm.textContent=a.nome;
-  const tx=document.createElement('p');
-  el.append(nm,tx); labelsEl.appendChild(el);
-  return {el,tx,on:false,w:0,h:0,x:NaN,y:NaN,px:0,py:0,text:''};
+function makeBubble(){
+  const [c,x]=makeCanvas(384,140); const tex=canvasTex(c);
+  const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:tex,transparent:true,depthTest:false,depthWrite:false}));
+  sp.center.set(.5,0); sp.renderOrder=62; sp.visible=false; sp.userData.px={w:238,h:238*140/384};
+  return {sp,c,x,tex,scale:0};
 }
-function showBubble(r,text){
-  const b=r.bubble; b.tx.textContent=text; b.text=text;
-  b.el.classList.add('on'); b.on=true; b.x=NaN;
-  b.w=b.el.offsetWidth; b.h=b.el.offsetHeight;
-}
-function hideBubble(r){
-  const b=r.bubble; if(!b.on) return;
-  b.on=false; b.el.classList.remove('on'); b.x=NaN;
-}
-export function measureTags(){
-  robots.forEach(r=>{
-    const t=r.tag, el=t.el;
-    el.classList.remove('mini'); t.wF=el.offsetWidth; t.hF=el.offsetHeight;
-    el.classList.add('mini');    t.wM=el.offsetWidth; t.hM=el.offsetHeight;
-    if(!t.mini) el.classList.remove('mini');
-  });
+function drawBubble(b,a,text){
+  const x=b.x; x.clearRect(0,0,384,140);
+  x.shadowColor='rgba(0,0,0,.5)'; x.shadowBlur=12; x.shadowOffsetY=3;
+  rr(x,6,6,372,106,22); x.fillStyle='rgba(248,250,254,.98)'; x.fill();
+  x.shadowBlur=0; x.shadowOffsetY=0;
+  x.strokeStyle='rgba(18,24,38,.3)'; x.lineWidth=2; rr(x,6,6,372,106,22); x.stroke();
+  x.beginPath(); x.moveTo(64,110); x.lineTo(94,110); x.lineTo(70,134); x.closePath();
+  x.fillStyle='rgba(248,250,254,.98)'; x.fill();
+  x.textAlign='left';
+  x.fillStyle=EQUIPES[a.equipe].cor==='#f5b942'?'#9a6b12':EQUIPES[a.equipe].cor;
+  x.font='700 19px "Space Grotesk", Arial'; x.fillText(a.nome,26,34);
+  x.fillStyle='#131a28'; x.font='600 26px "Space Grotesk", Arial';
+  wrap2(x,text,330).forEach((l,i)=>x.fillText(l,26,66+i*30));
+  b.tex.needsUpdate=true;
 }
 function drawFace(r,t){
   const x=r.face.x,W=256,H=152,col=r.eyeColor,e=r.eye;
@@ -111,7 +109,7 @@ function buildRobot(a){
   const hipsSeat=seated?seatCfg.hips:HIPS_STAND;
 
   const hips=new THREE.Group(); hips.position.y=seated?hipsSeat:HIPS_STAND; root.add(hips);
-  { const hb=new THREE.Mesh(RB(.175,.12,.13,.045),armor); hb.castShadow=true; hips.add(hb); }
+  hips.add(new THREE.Mesh(RB(.175,.12,.13,.045),armor));
   const abdomen=new THREE.Mesh(SPH(1,16,10),jointMat);
   abdomen.scale.set(.112,.115,.085); abdomen.position.y=.09; hips.add(abdomen);
   const torso=new THREE.Mesh(SPH(1,20,14),armor);
@@ -138,11 +136,11 @@ function buildRobot(a){
   function arm(side){
     const sh=new THREE.Group(); sh.position.set(side*.178,.42,0); hips.add(sh);
     const pad=new THREE.Mesh(SPH(1,14,10),armor); pad.scale.set(.072,.062,.072);
-    pad.position.set(side*.014,.014,0); sh.add(pad);
+    pad.position.set(side*.014,.014,0); pad.castShadow=true; sh.add(pad);
     const up=new THREE.Mesh(CAP(.037,.18),jointMat); up.position.y=-.12; sh.add(up);
     const el=new THREE.Group(); el.position.y=-.24; sh.add(el);
     el.add(new THREE.Mesh(SPH(.035,12,8),armor));
-    const fo=new THREE.Mesh(CAP(.031,.16),armor); fo.position.y=-.10; el.add(fo);
+    const fo=new THREE.Mesh(CAP(.031,.16),armor); fo.position.y=-.10; fo.castShadow=true; el.add(fo);
     const hand=new THREE.Group(); hand.position.y=-.22; el.add(hand);
     hand.add(new THREE.Mesh(RB(.055,.07,.038,.014),jointMat));
     const th=new THREE.Mesh(CAP(.010,.022),jointMat); th.position.set(side*.033,0,.013); th.rotation.z=side*.6; hand.add(th);
@@ -155,7 +153,7 @@ function buildRobot(a){
     const kn=new THREE.Group(); kn.position.y=-.36; th.add(kn);
     kn.add(new THREE.Mesh(SPH(.044,12,8),jointMat));
     const sh=new THREE.Mesh(CAP(.04,.28),armor); sh.position.y=-.18; sh.castShadow=true; kn.add(sh);
-    const ft=new THREE.Mesh(RB(.078,.05,.16,.02),jointMat); ft.position.set(0,-.42,.03); kn.add(ft);
+    const ft=new THREE.Mesh(RB(.078,.05,.16,.02),jointMat); ft.position.set(0,-.42,.03); ft.castShadow=true; kn.add(ft);
     return {th,kn};
   }
   const legL=leg(-1),legR=leg(1);
@@ -164,12 +162,15 @@ function buildRobot(a){
     :{shL:-.1,shR:-.35,elL:-.15,elR:-.5};
   if(a.pose==='point'){ seatBase.shR=-2.15; seatBase.elR=-.25; seatBase.shL=-.12; }
 
+  const labelFull=labelSprite(a,false), labelMini=labelSprite(a,true);
   const labelY=seated?1.66:1.90;
-  const tag=makeTag(a), bubble=makeBubbleEl(a);
+  labelFull.position.y=labelY; labelMini.position.y=labelY;
+  root.add(labelFull,labelMini);
+  const bubble=makeBubble(); bubble.sp.position.y=seated?1.58:1.80; root.add(bubble.sp);
   const ring=new THREE.Mesh(TOR(.32,.018,Math.PI*2,28),ringMat);
   ring.rotation.x=Math.PI/2; ring.position.y=.03; ring.visible=false; root.add(ring);
   root.traverse(o=>{ o.userData.aid=a.id; });
-  const r={a,root,hips,head,armL,armR,legL,legR,tag,labelY,bubble,ring,visorMat,reactorMat,faceMat,sx:0,sy:0,onScreen:true,
+  const r={a,root,hips,head,armL,armR,legL,legR,labelFull,labelMini,labelY,bubble,ring,visorMat,reactorMat,faceMat,
     face:{c:fc,x:fx,tex:faceTex},eyeColor,
     eye:{blink:0,blinkT:rand(1.2,4.5),blinkPhase:0,lx:0,ly:0,tx:0,ty:0,sacT:rand(.4,2)},
     faceAcc:rand(0,.07),
@@ -179,8 +180,7 @@ function buildRobot(a){
     poseT:seated?0:1,mode:'home',
     path:null,pathIdx:0,walkPh:rand(0,Math.PI*2),group:null,
     phase:rand(0,Math.PI*2)};
-  mergeRigidParts(hips,a.id,()=>true);   /* ~37 malhas → ~20 por robô */
-  const dyn=new Set([ring]);
+  const dyn=new Set([ring,labelFull,labelMini,bubble.sp]);
   root.traverse(o=>{ if(o.isMesh&&!dyn.has(o)){ o.updateMatrix(); o.matrixAutoUpdate=false; } });
   drawFace(r,0); robots.push(r);
 }
@@ -280,9 +280,9 @@ function tryStartConvo(){
   members.forEach(r=>r.group=g); groups.push(g);
 }
 function showLine(g,i){
-  g.members.forEach(hideBubble);
+  g.members.forEach(r=>{ r.bubble.sp.visible=false; r.bubble.scale=0; });
   const r=g.members[i%g.members.length];
-  showBubble(r,g.lines[i]);
+  drawBubble(r.bubble,r.a,g.lines[i]); r.bubble.sp.visible=true; r.bubble.scale=.5;
   g.speaker=i%g.members.length;
 }
 export function updateGroups(dt,t){
@@ -294,9 +294,9 @@ export function updateGroups(dt,t){
       g.timer-=dt*state.speed; g.lineTimer-=dt*state.speed;
       if(g.lineTimer<=0){ g.lineIdx++;
         if(g.lineIdx<g.lines.length){ showLine(g,g.lineIdx); g.lineTimer=3.1; }
-        else g.members.forEach(hideBubble); }
+        else g.members.forEach(r=>{ r.bubble.sp.visible=false; r.bubble.scale=0; }); }
       if(g.timer<=0){
-        g.members.forEach(r=>{ hideBubble(r); r.group=null; goHome(r); });
+        g.members.forEach(r=>{ r.bubble.sp.visible=false; r.bubble.scale=0; r.group=null; goHome(r); });
         spotBusy[g.si]=false; groups.splice(i,1);
       }
     }
@@ -384,104 +384,45 @@ export function updateRobot(r,dt,t){
   }
   e.lx=lerp(e.lx,e.tx,Math.min(1,dt*9)); e.ly=lerp(e.ly,e.ty,Math.min(1,dt*9));
   r.faceAcc+=dt;
-  const near=(camera.zoom>1.3&&r.onScreen)||frozen;
-  const fi=near?.075:(r.onScreen?1.2:4);
+  const near=camera.zoom>1.3||frozen;
+  const fi=near?.075:1.2;
   if(r.faceAcc>fi){ r.faceAcc=0; drawFace(r,t); }
+  if(r.bubble.sp.visible){ r.bubble.scale=lerp(r.bubble.scale,1,Math.min(1,dt*7)); }
   if(r.ring.visible){ const s=1+Math.sin(t*4)*.08; r.ring.scale.set(s,s,1); }
 }
 
-/* ===================== LAYOUT DAS ETIQUETAS (por frame) ===================== */
-const _pv=new THREE.Vector3(); const placed=[];
-const GAP=7;                         /* px entre a etiqueta e o topo da cabeça */
-function overlaps(a,b){ return !(a.x+a.w+4<b.x||b.x+b.w+4<a.x||a.y+a.h+3<b.y||b.y+b.h+3<a.y); }
-function setVis(t,on){ if(t.vis!==on){ t.vis=on; t.el.classList.toggle('vis',on); } }
-function place(el,o,x,y){
-  x=Math.round(x); y=Math.round(y);
-  if(o.tx!==x||o.ty!==y){ o.tx=x; o.ty=y; el.style.transform='translate3d('+x+'px,'+y+'px,0)'; }
-  o.px=x; o.py=y;
-}
-let wasOff=false, tagsMeasured=false;
-export function markLabelsDirty(){ tagsMeasured=false; }
-export function updateLabels(){
-  const W=innerWidth,H=innerHeight;
-  camera.updateMatrixWorld();
-  /* projeção de todos (também alimenta o "está na tela?" do rosto) */
-  for(let i=0;i<robots.length;i++){
-    const r=robots[i], p=r.root.position;
-    _pv.set(p.x,p.y+(r.bubble.on?(r.home.seated?1.58:1.80):r.labelY),p.z).project(camera);
-    r.sx=(_pv.x*.5+.5)*W; r.sy=(-_pv.y*.5+.5)*H;
-    r.onScreen=_pv.z<=1&&r.sx>-90&&r.sx<W+90&&r.sy>-40&&r.sy<H+160;
-  }
-  if(!state.labels){
-    if(!wasOff){ wasOff=true; labelsEl.classList.add('off'); }
-    return;
-  }
-  if(wasOff){ wasOff=false; labelsEl.classList.remove('off'); }
-  if(!tagsMeasured){ measureTags(); tagsMeasured=true; }
-  placed.length=0;
-
-  /* 1) balões de fala têm prioridade absoluta */
-  for(let i=0;i<robots.length;i++){
-    const r=robots[i], b=r.bubble;
-    if(!b.on) continue;
-    if(!r.onScreen||r.sy<64){ b.el.style.visibility='hidden'; continue; }
-    b.el.style.visibility='';
-    const x=r.sx-b.w/2, y=r.sy-GAP-b.h;
-    place(b.el,b,x,y);
-    placed.push({x,y,w:b.w,h:b.h});
-  }
-
-  /* 2) etiquetas: líder > selecionado > hover > demais (da frente p/ trás) */
-  const order=robots.slice().sort((A,B)=>{
-    const pa=A.a.lead?0:state.selected===A?1:state.hovered===A?2:3;
-    const pb=B.a.lead?0:state.selected===B?1:state.hovered===B?2:3;
-    return pa-pb||(B.sy-A.sy);
+/* ===================== ETIQUETAS LEGÍVEIS ===================== */
+const _pv=new THREE.Vector3(); const placedRects=[];
+function overlaps(a,b){ return !(a.x+a.w+5<b.x||b.x+b.w+5<a.x||a.y+a.h+4<b.y||b.y+b.h+4<a.y); }
+export function layoutLabels(){
+  const px2w=(2*state.frustum)/(innerHeight*camera.zoom);
+  placedRects.length=0;
+  const order=robots.slice().sort((a,b)=>{
+    const pa=(a.a.lead?0:state.selected===a?1:state.hovered===a?2:a.bubble.sp.visible?3:4);
+    const pb=(b.a.lead?0:state.selected===b?1:state.hovered===b?2:b.bubble.sp.visible?3:4);
+    return pa-pb;
   });
-  for(let i=0;i<order.length;i++){
-    const r=order[i], t=r.tag;
-    const hide=r.bubble.on||!r.onScreen||r.sy<64||r.sy>H-14||(state.faceView===r&&camera.zoom>3);
-    if(hide){ setVis(t,false); continue; }
-    const sel=state.selected===r||state.hovered===r;
-    if(sel!==t.sel){ t.sel=sel; t.el.classList.toggle('sel',sel); }
-    let shown=false;
-    for(let v=0;v<2&&!shown;v++){
-      const w=v?t.wM:t.wF, h=v?t.hM:t.hF;
-      const rect={x:r.sx-w/2,y:r.sy-GAP-h,w,h};
-      if(r.a.lead||!placed.some(o=>overlaps(rect,o))){
-        const mini=!!v;
-        if(mini!==t.mini){ t.mini=mini; t.el.classList.toggle('mini',mini); }
-        place(t.el,t,rect.x,rect.y); t.cw=w; t.ch=h;
-        placed.push(rect); shown=true;
+  order.forEach(r=>{
+    r.labelFull.visible=false; r.labelMini.visible=false;
+    if(!state.labels) return;
+    if(state.faceView===r&&camera.zoom>3) return;
+    r.root.getWorldPosition(_pv); _pv.y+=r.bubble.sp.visible?(r.home.seated?1.58:1.80):r.labelY;
+    _pv.project(camera);
+    const sx=(_pv.x*.5+.5)*innerWidth, sy=(-_pv.y*.5+.5)*innerHeight;
+    if(_pv.z>1||sx<-80||sx>innerWidth+80||sy<64||sy>innerHeight-14) return;
+    if(r.bubble.sp.visible){
+      const pw=r.bubble.sp.userData.px, s=r.bubble.scale;
+      placedRects.push({x:sx-pw.w*s/2,y:sy-pw.h*s,w:pw.w*s,h:pw.h*s}); return;
+    }
+    for(const sp of [r.labelFull,r.labelMini]){
+      const pw=sp.userData.px;
+      const rect={x:sx-pw.w/2,y:sy-pw.h,w:pw.w,h:pw.h};
+      if(r.a.lead||!placedRects.some(o=>overlaps(rect,o))){
+        sp.visible=true; sp.scale.set(pw.w*px2w,pw.h*px2w,1);
+        placedRects.push(rect); break;
       }
     }
-    setVis(t,shown);
-  }
-}
-
-/* PNG exportado leva as etiquetas junto (elas são DOM, não pixels do 3D) */
-export function drawLabelsOnto(x,kx,ky){
-  if(!state.labels) return;
-  const rr_=(X,Y,W,H,R)=>{ x.beginPath(); x.moveTo(X+R,Y); x.arcTo(X+W,Y,X+W,Y+H,R); x.arcTo(X+W,Y+H,X,Y+H,R);
-    x.arcTo(X,Y+H,X,Y,R); x.arcTo(X,Y,X+W,Y,R); x.closePath(); };
-  x.save(); x.scale(kx,ky); x.textBaseline='alphabetic';
-  robots.forEach(r=>{
-    const b=r.bubble;
-    if(b.on&&b.el.style.visibility!=='hidden'){
-      rr_(b.px,b.py,b.w,b.h,12); x.fillStyle='rgba(248,250,254,.97)'; x.fill();
-      x.fillStyle=getComputedStyle(b.el).getPropertyValue('--team')||'#9a6b12';
-      x.font='700 11px "Space Grotesk", Arial'; x.fillText(r.a.nome,b.px+11,b.py+17);
-      x.fillStyle='#131a28'; x.font='600 13px "Space Grotesk", Arial';
-      wrap2(x,b.text,b.w-22).forEach((l,i)=>x.fillText(l,b.px+11,b.py+34+i*16));
-      return;
-    }
-    const t=r.tag; if(!t.vis) return;
-    const cor=EQUIPES[r.a.equipe].cor;
-    rr_(t.px,t.py,t.cw,t.ch,8); x.fillStyle='rgba(8,11,18,.88)'; x.fill();
-    x.strokeStyle=hexA(cor,.7); x.lineWidth=1; x.stroke();
-    x.fillStyle=cor; rr_(t.px,t.py+1,3,t.ch-2,1.5); x.fill();
-    x.fillStyle='#fff'; x.font=(t.mini?'700 11.5px':'700 12.5px')+' "Space Grotesk", Arial';
-    x.fillText(r.a.nome,t.px+11,t.py+(t.mini?t.ch-6:15));
-    if(!t.mini){ x.fillStyle='#c9d3e6'; x.font='500 10.5px "Space Grotesk", Arial'; x.fillText(r.a.cargo,t.px+11,t.py+t.ch-7); }
   });
-  x.restore();
+  robots.forEach(r=>{ if(r.bubble.sp.visible){ const pw=r.bubble.sp.userData.px,s=r.bubble.scale;
+    r.bubble.sp.scale.set(pw.w*px2w*s,pw.h*px2w*s,1); } });
 }
