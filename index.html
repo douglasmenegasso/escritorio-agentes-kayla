@@ -25,7 +25,7 @@
   </div>
   <div class="spacer"></div>
   <span class="chip" id="clockChip"><span class="live"></span><span class="date-part" id="clockDate">--/--/----</span><span class="sep">·</span><span id="clockTime">--:--:--</span></span>
-  <button class="iconbtn" id="btnMode" title="Ciclo: Auto → Dia → Noite (N)"><span id="modeIcon">🕒</span><span id="modeLabel">Auto</span></button>
+  <button class="iconbtn" id="btnMode" title="Alternar dia/noite (N)"><span id="modeIcon">🌙</span><span id="modeLabel">Noite</span></button>
   <button class="iconbtn" id="btnExec" aria-expanded="true" title="Lista de execuções (X)">🗂 Execuções</button>
   <span class="chip" id="fpsChip"><b class="fps-ok">60</b>&nbsp;fps</span>
   <button class="iconbtn" id="btnPanel" aria-expanded="true" title="Controles (C)">⚙ Controles</button>
@@ -61,25 +61,22 @@
       <div class="sec-title">Ambiente</div>
       <div class="sec-sub" id="roomInfo">— estações · — monitores</div>
       <div class="seg">
-        <button id="segAuto" class="active">🕒 Auto</button>
         <button id="segDia">☀ Dia</button>
-        <button id="segNoite">🌙 Noite</button>
+        <button id="segNoite" class="active">🌙 Noite</button>
       </div>
-      <div class="sec-sub" id="modeInfo">Auto · seguindo o relógio do seu sistema</div>
       <div class="row"><label>Qualidade gráfica</label>
         <select id="selQuality"><option value="alta">Alta</option><option value="media">Média</option><option value="baixa">Leve</option></select>
       </div>
-      <div class="sec-sub" id="qualityNote">Média: sombras simples e brilho reduzido</div>
       <div class="row"><label>Sombras</label><label class="tgl"><input type="checkbox" id="tglShadows" checked><span></span></label></div>
-      <div class="row"><label>Brilho emissivo</label><label class="tgl"><input type="checkbox" id="tglGlow" checked><span></span></label></div>
+      <div class="row"><label>Brilho dos emissivos</label><label class="tgl"><input type="checkbox" id="tglGlow" checked><span></span></label></div>
     </div>
     <div class="sec">
       <div class="sec-title">TV da DJC · Canal Tech</div>
-      <div class="sec-sub" id="videoInfo">TV desligada · ligue para sintonizar um dos seus 16 canais</div>
-      <div class="row"><label>Vídeo na TV</label><label class="tgl"><input type="checkbox" id="tglVideo"><span></span></label></div>
+      <div class="sec-sub" id="videoInfo">carregando canal…</div>
+      <div class="row"><label>Vídeo na TV</label><label class="tgl"><input type="checkbox" id="tglVideo" checked><span></span></label></div>
       <div class="btn2">
-        <button class="btn" id="btnVideo">📺 Ligar e sortear</button>
-        <button class="btn" id="btnSound" disabled>🔇 Som</button>
+        <button class="btn" id="btnVideo">🔀 Trocar vídeo</button>
+        <button class="btn" id="btnSound">🔇 Som</button>
       </div>
       <button class="btn" id="btnVideoOpen">↗ Abrir no YouTube</button>
     </div>
@@ -92,7 +89,7 @@
       <input type="range" id="rngOrbitSpeed" min="0.1" max="2" step="0.05" value="0.45">
       <div class="row"><label>Velocidade do movimento</label><span class="val" id="valFly">1.00</span></div>
       <input type="range" id="rngFly" min="0.2" max="3" step="0.05" value="1">
-      <button class="btn" id="btnReset">⟲ &nbsp;Enquadrar e centralizar&nbsp; <small style="opacity:.6">(R)</small></button>
+      <button class="btn" id="btnReset">⟲ &nbsp;Enquadrar sala inteira&nbsp; <small style="opacity:.6">(R)</small></button>
     </div>
     <div class="sec">
       <div class="sec-title">Luz &amp; Vida</div>
@@ -116,13 +113,6 @@
   </div>
 </aside>
 
-<div id="dpad" aria-label="Mover a vista">
-  <button class="dbtn up"    id="pad-up"    title="Mover a cena para cima">▲</button>
-  <button class="dbtn left"  id="pad-left"  title="Mover a cena para a esquerda">◀</button>
-  <button class="dbtn right" id="pad-right" title="Mover a cena para a direita">▶</button>
-  <button class="dbtn down"  id="pad-down"  title="Mover a cena para baixo">▼</button>
-</div>
-
 <button id="btnRestore" title="Mostrar painéis novamente (H)">⛶ Mostrar painéis</button>
 
 <div id="card">
@@ -142,7 +132,7 @@
 </div>
 
 <div id="legend"></div>
-<div id="hint"><b>Arrastar</b> move a cena · <b>Botão direito</b> gira 360° · <b>Roda</b> zoom · <b>Setas/WASD/▲▼◀▶</b> movem · <b>Q/Z</b> sobe/desce · <b>H</b> limpa</div>
+<div id="hint"><b>Arrastar</b> move o escritório · <b>Botão direito</b> gira 360° · <b>Roda</b> zoom · <b>Setas/WASD</b> movem · <b>Q/Z</b> altitude · <b>H</b> limpa a tela</div>
 <div id="toast"></div>
 
 <div id="loader">
